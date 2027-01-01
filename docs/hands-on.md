@@ -12,7 +12,7 @@
 | 手順 | 場所 |
 |---|---|
 | 1 | AWSコンソールとCloudflareの画面 |
-| 2〜7 | AWS CloudShell（コンソール内のターミナル）。7ではCloudflareの画面も使う |
+| 2〜7 | AWS CloudShell（コンソール内のターミナル）。3はコンソールでもできる。7ではCloudflareの画面も使う |
 
 ## アカウントの前提（プロジェクト型）
 
@@ -268,6 +268,31 @@ aws acm describe-certificate --region us-east-1 --certificate-arn "$CERT_ARN" \
      --public-access-block-configuration \
      BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
    ```
+
+<details>
+<summary>コンソールで作る場合（上の1と2の代わり）</summary>
+
+S3の「バケットを作成」で次のように設定する。
+
+| 項目 | 値 |
+|---|---|
+| リージョン | アジアパシフィック（シドニー）ap-southeast-2 |
+| バケットタイプ | 汎用 |
+| バケット名 | 世界中で重複しない名前。小文字、数字、ハイフンだけを使う |
+| オブジェクト所有者 | ACL無効 |
+| パブリックアクセスをすべてブロック | オン |
+| バージニング | 無効 |
+| 暗号化 | SSE-S3（最初の値のまま） |
+| 静的ウェブサイトホスティング | 有効にしない（作成後のプロパティ画面の項目） |
+
+作ったら、CloudShellで名前を保存する。`バケット名` は自分の値に置き換える。
+
+```text
+BUCKET=バケット名
+save BUCKET
+```
+
+</details>
 
 **確認:** 4項目とも `true` で、リージョンが `ap-southeast-2`。
 
