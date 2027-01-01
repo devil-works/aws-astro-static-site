@@ -1,8 +1,16 @@
+日本語 | [English](README.en.md)
+
 # aws-astro-static-site
 
 Astroの静的サイトを、S3 + CloudFront + ACM + Route 53で公開するハンズオンです。
 
-公開先: https://aws.devil-code.com
+公開先: `aws.devil-code.com`
+
+> **このサイトはハンズオンの終了後に停止します。** 停止後は上のドメインでは表示できません。公開できていたときの画面を下に残しています。
+
+![aws.devil-code.comのトップにHello Worldが表示されている](docs/images/step6-top-ok.png)
+
+*2027-01-02に公開を確認したときの画面。*
 
 ## 課題
 
@@ -58,4 +66,4 @@ AWSに公開する場合は、[手順書](docs/hands-on.md)のコマンドをAWS
 
 ## 削除手順
 
-ホストゾーンは、残っている限り毎月課金されます。使わなくなったら、[手順書の「手順7: 片付け」](docs/hands-on.md)の順に消します。CloudflareのNSレコードは、ホストゾーンより先に消してください。
+ホストゾーンは、残っている限り毎月課金されます。このサイトも、ハンズオンが終わったら停止します。[手順書の「手順7: 片付け」](docs/hands-on.md)の順に消します。CloudflareのNSレコードは、ホストゾーンより先に消してください。

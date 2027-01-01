@@ -1,0 +1,71 @@
+[日本語](README.md) | English
+
+# aws-astro-static-site
+
+A hands-on project that publishes an Astro static site with S3, CloudFront, ACM, and Route 53.
+
+Published at: `aws.devil-code.com`
+
+> **This site will be shut down when the hands-on ends.** After that, the domain above will no longer show it. The screenshot below is a record of the site while it was live.
+
+![The top page of aws.devil-code.com shows Hello World](docs/images/step6-top-ok.png)
+
+*Taken when the site was confirmed live on 2027-01-02.*
+
+> This is a translation of the [Japanese README](README.md). If the two differ, the Japanese version is correct.
+
+## The problem
+
+Publish a static site over HTTPS on a custom domain, while meeting these conditions.
+
+- Keep the S3 bucket private, and block reads that bypass CloudFront.
+- Keep DNS for the parent domain `devil-code.com` in Cloudflare, and manage only the subdomain in AWS.
+- Serve subdirectory URLs such as `/about/`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  U[Visitor] -->|DNS lookup| CF_DNS[Cloudflare DNS<br/>devil-code.com]
+  CF_DNS -->|NS delegation| R53[Route 53<br/>aws.devil-code.com]
+  R53 -->|Alias A / AAAA| CDN[CloudFront]
+  U -->|HTTPS| CDN
+  ACM[ACM certificate<br/>us-east-1] -.-> CDN
+  FN[CloudFront Functions<br/>URI rewrite] -.-> CDN
+  CDN -->|Signed with OAC| S3[S3 bucket<br/>private]
+```
+
+## Why this design
+
+| Chosen | Not chosen | Reason |
+|---|---|---|
+| Private S3 bucket + OAC | S3 static website hosting | The website endpoint does not support OAC, so the bucket could not stay private |
+| Subdomain delegation to Route 53 + alias records | A single CNAME in Cloudflare | The CNAME is cheaper and simpler. This design was chosen to try out delegation and alias records |
+| CloudFront Functions | Lambda@Edge | A lightweight function is enough to rewrite URLs. Lambda@Edge is also not available in the account used here |
+| ACM certificate (us-east-1) | Importing an external certificate | It works directly with CloudFront and renews automatically |
+
+## How to run it
+
+To view the site locally, you need Node.js 22.23.4 or later (odd-numbered versions are not supported).
+
+```bash
+npm ci
+npm run dev
+```
+
+To publish it on AWS, run the commands in the [guide](docs/hands-on.en.md) in order in AWS CloudShell.
+
+## Cost
+
+These prices were checked against official sources on 2027-01-02. They are before any credits.
+
+- **[Paid]** Route 53 hosted zone: $0.50 per month
+- **[Paid]** Route 53 queries and S3: pay for what you use, which is tiny at this scale
+- [Free tier] CloudFront, CloudFront Functions, and invalidation: $0 within the free tier
+- [Free] ACM certificate, CloudShell, and alias records to CloudFront
+
+Unit prices and sources are under "Estimated cost" in the [guide](docs/hands-on.en.md).
+
+## Cleanup
+
+The hosted zone is charged every month for as long as it exists. This site will also be shut down when the hands-on ends. Delete everything in the order given under "Step 7: Cleanup" in the [guide](docs/hands-on.en.md). Delete the NS records in Cloudflare before the hosted zone.
