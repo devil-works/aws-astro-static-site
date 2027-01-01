@@ -3,7 +3,7 @@
 `https://aws.devil-code.com` で、AstroのサイトをS3 + CloudFront + ACM + Route 53から公開する手順です。
 
 > **この手順書の状態（2027-01-02時点）**
-> AWS側の手順3〜7は、公式ドキュメントをもとにした**未実施の計画**です。コマンドはAWSの模擬環境（moto）で試しましたが、関数のテストと発行は模擬環境が対応しておらず、実際のAWSでも未確認です。実施したら「進み具合」を更新し、画面や結果が違った箇所を直します。
+> AWS側の手順4〜7は、公式ドキュメントをもとにした**未実施の計画**です。コマンドはAWSの模擬環境（moto）で試しましたが、関数のテストと発行は模擬環境が対応しておらず、実際のAWSでも未確認です。実施したら「進み具合」を更新し、画面や結果が違った箇所を直します。
 
 ## 作業する場所
 
@@ -38,7 +38,7 @@ CloudFrontとRoute 53はグローバルサービスなので、コンソール�
 | 0 | Astroサイトを作る | — | 実施済み（2027-01-02） |
 | 1 | Route 53のホストゾーンと委任 | **【有料】** | 実施済み（2027-01-02） |
 | 2 | ACM証明書 | 【無料】 | 実施済み（2027-01-02） |
-| 3 | S3バケット | **【有料】** | 未実施 |
+| 3 | S3バケット | **【有料】** | 実施済み（2027-01-02） |
 | 4 | CloudFront + OAC | 【無料枠あり】 | 未実施 |
 | 5 | Route 53のAlias | 【無料】 | 未実施 |
 | 6 | ビルドと配信、403の再現と修正 | **【有料】** | 未実施 |
@@ -246,7 +246,7 @@ aws acm describe-certificate --region us-east-1 --certificate-arn "$CERT_ARN" \
 
 参考: [ACM: DNS validation](https://docs.aws.amazon.com/acm/latest/userguide/dns-validation.html)
 
-## 手順3: S3バケット【有料】
+## 手順3: S3バケット【有料】（実施済み）
 
 > **有料:** 保存した容量とリクエスト数に応じてかかる。このサイトの大きさならごくわずか。
 
@@ -298,11 +298,12 @@ S3の「バケットを作成」で次のように設定する。
 
 ![S3の静的ウェブサイトホスティングが無効と表示されている](images/step3-s3-website-hosting-off.png)
 
-作ったら、CloudShellで名前を保存する。`バケット名` は自分の値に置き換える。
+作ったら、CloudShellで名前を保存する。`aws-devil-code-com` で始まるバケットを探している。
 
 ```text
-BUCKET=バケット名
-save BUCKET
+BUCKET=$(aws s3api list-buckets \
+  --query "Buckets[?starts_with(Name,'aws-devil-code-com')].Name | [0]" --output text)
+save BUCKET; echo "$BUCKET"
 ```
 
 </details>
@@ -313,6 +314,10 @@ save BUCKET
 aws s3api get-public-access-block --bucket "$BUCKET" --query PublicAccessBlockConfiguration
 aws s3api get-bucket-location --bucket "$BUCKET" --output text
 ```
+
+![CloudShellで、公開ブロックが4項目ともtrue、リージョンがap-southeast-2と表示されている](images/step3-s3-verified.png)
+
+*実施したときの画面。バケットはコンソールで作り、CloudShellで名前の保存と確認をした。*
 
 **別の案:** ウェブサイトホスティングを使うとサブディレクトリの `index.html` は解決されますが、そのエンドポイントではOACを使えません。今回はバケットを非公開に保つことを優先します。
 
