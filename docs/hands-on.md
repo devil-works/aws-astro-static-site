@@ -111,6 +111,10 @@ Astroの公式 `minimal` 雛形をもとに、2ページだけのサイトを用
 4. Cloudflareで `devil-code.com` の「DNS」→「レコード」を開く。
 5. タイプ `NS`、名前 `aws` で、4本を1件ずつ登録する。
 
+![CloudflareのDNSレコード一覧で、名前がawsのNSレコードが4件登録されている](images/step1-cloudflare-ns.png)
+
+*Cloudflareへの登録後の画面。表の見出しと `aws` の4行だけを抜き出している。ほかのレコードは省略。*
+
 **完了条件:** 次のコマンドで、Route 53の4本が返る。→ 確認済み
 
 ```bash
