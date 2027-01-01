@@ -3,7 +3,7 @@
 `https://aws.devil-code.com` で、AstroのサイトをS3 + CloudFront + ACM + Route 53から公開する手順です。
 
 > **この手順書の状態（2027-01-02時点）**
-> AWS側の手順4〜7は、公式ドキュメントをもとにした**未実施の計画**です。コマンドはAWSの模擬環境（moto）で試しましたが、関数のテストと発行は模擬環境が対応しておらず、実際のAWSでも未確認です。実施したら「進み具合」を更新し、画面や結果が違った箇所を直します。
+> AWS側の手順5〜7は、公式ドキュメントをもとにした**未実施の計画**です。コマンドはAWSの模擬環境（moto）で試しましたが、関数のテストと発行は模擬環境が対応しておらず、実際のAWSでも未確認です。実施したら「進み具合」を更新し、画面や結果が違った箇所を直します。
 
 ## 作業する場所
 
@@ -39,7 +39,7 @@ CloudFrontとRoute 53はグローバルサービスなので、コンソール�
 | 1 | Route 53のホストゾーンと委任 | **【有料】** | 実施済み（2027-01-02） |
 | 2 | ACM証明書 | 【無料】 | 実施済み（2027-01-02） |
 | 3 | S3バケット | **【有料】** | 実施済み（2027-01-02） |
-| 4 | CloudFront + OAC | 【無料枠あり】 | 未実施 |
+| 4 | CloudFront + OAC | 【無料枠あり】 | 実施済み（2027-01-02） |
 | 5 | Route 53のAlias | 【無料】 | 未実施 |
 | 6 | ビルドと配信、403の再現と修正 | **【有料】** | 未実施 |
 | 7 | 片付け | — | 未実施 |
@@ -321,7 +321,7 @@ aws s3api get-bucket-location --bucket "$BUCKET" --output text
 
 **別の案:** ウェブサイトホスティングを使うとサブディレクトリの `index.html` は解決されますが、そのエンドポイントではOACを使えません。今回はバケットを非公開に保つことを優先します。
 
-## 手順4: CloudFront + OAC【無料枠あり】
+## 手順4: CloudFront + OAC【無料枠あり】（実施済み）
 
 > **無料枠あり:** 月1TB、1,000万リクエストを超えると課金される。
 
@@ -423,6 +423,16 @@ aws s3api get-bucket-location --bucket "$BUCKET" --output text
 ```bash
 aws cloudfront get-distribution --id "$DIST_ID" --output json \
   --query 'Distribution.{Status:Status,Alias:DistributionConfig.Aliases.Items[0],OAC:DistributionConfig.Origins.Items[0].OriginAccessControlId}'
+```
+
+実施したときの結果:
+
+```json
+{
+    "Status": "Deployed",
+    "Alias": "aws.devil-code.com",
+    "OAC": "E1WOYN13GXC96W"
+}
 ```
 
 表示の確認は手順6で行う。支出上限に近づいていると、ディストリビューションの新規作成は止められる。
