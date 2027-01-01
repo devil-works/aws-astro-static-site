@@ -3,13 +3,22 @@
 `https://aws.devil-code.com` で、AstroのサイトをS3 + CloudFront + ACM + Route 53から公開する手順です。
 
 > **この手順書の状態（2027-01-02時点）**
-> AWS側の手順1〜6は、公式ドキュメントをもとにした**未実施の計画**です。実施したら「進み具合」を更新し、画面や結果が違った箇所を直します。
+> AWS側の手順1〜7は、公式ドキュメントをもとにした**未実施の計画**です。実施したら「進み具合」を更新し、画面や結果が違った箇所を直します。
+
+## 作業する場所
+
+手元のパソコンにリポジトリは置かない。GitHubにあるものを正とする。
+
+| 手順 | 場所 |
+|---|---|
+| 1〜5、7 | AWSコンソール（1と7はCloudflareの画面も使う） |
+| 6 | AWS CloudShell（コンソール内のターミナル） |
 
 ## 進み具合
 
 | 手順 | 内容 | 状態 |
 |---|---|---|
-| 0 | Astroサイトを作る | 未実施 |
+| 0 | Astroサイトを作る | 実施済み（2027-01-02） |
 | 1 | Route 53のホストゾーンと委任 | 未実施 |
 | 2 | ACM証明書 | 未実施 |
 | 3 | S3バケット | 未実施 |
@@ -40,9 +49,10 @@ flowchart LR
 | ACM証明書（CloudFrontで使うもの） | 無料 |
 | CloudFront（従量課金） | 月1TB、1,000万リクエストまで無料 |
 | invalidation | 月1,000パスまで無料。`/*` は1パスと数える |
+| CloudShell | 無料。S3などの利用分は別 |
 | S3 | 単価は未確認。手順3の前に確認する |
 
-出典: [Route 53](https://aws.amazon.com/route53/pricing/) / [ACM](https://aws.amazon.com/certificate-manager/pricing/) / [CloudFront](https://aws.amazon.com/cloudfront/faqs/) / [invalidation](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/PayingForInvalidation.html)
+出典: [Route 53](https://aws.amazon.com/route53/pricing/) / [ACM](https://aws.amazon.com/certificate-manager/pricing/) / [CloudFront](https://aws.amazon.com/cloudfront/faqs/) / [invalidation](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/PayingForInvalidation.html) / [CloudShell](https://aws.amazon.com/cloudshell/pricing/)
 
 ## 公開リポジトリでの注意
 
@@ -52,29 +62,18 @@ flowchart LR
 
 ---
 
-## 手順0: Astroサイトを作る
+## 手順0: Astroサイトを作る（実施済み）
 
-Node.js 22.23.4以上が必要です（奇数版は非対応）。
+Astroの公式 `minimal` 雛形をもとに、2ページだけのサイトを用意した。
 
-```bash
-npm create astro@latest . -- --template minimal --install --no-git
-```
+| ファイル | 役割 |
+|---|---|
+| `src/pages/index.astro` | トップ（Hello World） |
+| `src/pages/about.astro` | `/about/`。手順6で403を再現するためのページ |
+| `astro.config.mjs` | `site` に公開先のURLを設定 |
+| `.nvmrc` | 使うNode.jsの版（24系） |
 
-1. `astro.config.mjs` の `site` を設定する。
-   ```js
-   export default defineConfig({ site: 'https://aws.devil-code.com' });
-   ```
-2. サブディレクトリの確認用に `src/pages/about.astro` を作る。
-   ```html
-   <html lang="ja">
-     <head><meta charset="utf-8" /><title>About</title></head>
-     <body><h1>About</h1><a href="/">トップへ</a></body>
-   </html>
-   ```
-3. `npm run dev` を実行し、`http://localhost:4321/` と `/about/` を開く。
-4. `npm run build` を実行する。
-
-**完了条件:** `dist/index.html` と `dist/about/index.html` がある。
+**完了条件:** `npm run build` で `dist/index.html` と `dist/about/index.html` ができる。→ 確認済み
 
 ## 手順1: Route 53のホストゾーンと委任
 
@@ -170,12 +169,40 @@ dig AAAA aws.devil-code.com +short
 
 ## 手順6: ビルドと配信、403の再現と修正
 
+AWSコンソール上部のアイコンからCloudShellを開く。コンソールのサインインを引き継ぐので、アクセスキーは作らない。
+
+### 準備（最初の1回）
+
 ```bash
+node --version
+git clone https://github.com/devil-works/aws-astro-static-site.git
+cd aws-astro-static-site
+```
+
+Node.jsが22.23.4より古い場合や奇数版の場合は、nvmで入れる。版は `.nvmrc` から読まれる。
+
+```bash
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.42.0/install.sh | bash
+. ~/.nvm/nvm.sh
+nvm install
+node --version
+```
+
+### ビルドと配信
+
+```bash
+npm ci --cache /tmp/npm-cache
 npm run build
 aws s3 sync dist/ s3://<バケット名>/ --delete --dryrun
 aws s3 sync dist/ s3://<バケット名>/ --delete
 aws cloudfront create-invalidation --distribution-id <ディストリビューションID> --paths "/*"
 ```
+
+- CloudShellの保存容量は1GB。npmのキャッシュは、セッション終了時に消える `/tmp` に置いて節約する。
+- 20〜30分操作しないとセッションが切れる。`$HOME` の中身は残るので、開き直して `cd aws-astro-static-site` から続ける。
+- サイトを更新したときは、先に `git pull` する。
+
+参考: [CloudShellの制限](https://docs.aws.amazon.com/cloudshell/latest/userguide/limits.html) / [CloudShellの環境](https://docs.aws.amazon.com/cloudshell/latest/userguide/vm-specs.html)
 
 `--delete` はバケット側にしかないファイルを消す。先に `--dryrun` の出力を見る。
 
