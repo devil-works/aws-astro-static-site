@@ -3,7 +3,7 @@
 `https://aws.devil-code.com` で、AstroのサイトをS3 + CloudFront + ACM + Route 53から公開する手順です。
 
 > **この手順書の状態（2027-01-02時点）**
-> AWS側の手順5〜7は、公式ドキュメントをもとにした**未実施の計画**です。コマンドはAWSの模擬環境（moto）で試しましたが、関数のテストと発行は模擬環境が対応しておらず、実際のAWSでも未確認です。実施したら「進み具合」を更新し、画面や結果が違った箇所を直します。
+> AWS側の手順6〜7は、公式ドキュメントをもとにした**未実施の計画**です。コマンドはAWSの模擬環境（moto）で試しましたが、関数のテストと発行は模擬環境が対応しておらず、実際のAWSでも未確認です。実施したら「進み具合」を更新し、画面や結果が違った箇所を直します。
 
 ## 作業する場所
 
@@ -40,7 +40,7 @@ CloudFrontとRoute 53はグローバルサービスなので、コンソール�
 | 2 | ACM証明書 | 【無料】 | 実施済み（2027-01-02） |
 | 3 | S3バケット | **【有料】** | 実施済み（2027-01-02） |
 | 4 | CloudFront + OAC | 【無料枠あり】 | 実施済み（2027-01-02） |
-| 5 | Route 53のAlias | 【無料】 | 未実施 |
+| 5 | Route 53のAlias | 【無料】 | 実施済み（2027-01-02） |
 | 6 | ビルドと配信、403の再現と修正 | **【有料】** | 未実施 |
 | 7 | 片付け | — | 未実施 |
 
@@ -439,7 +439,7 @@ aws cloudfront get-distribution --id "$DIST_ID" --output json \
 
 参考: [S3オリジンへのアクセス制限](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html) / [デフォルトルートオブジェクト](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DefaultRootObject.html) / [マネージドキャッシュポリシー](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-cache-policies.html) / [定額プラン](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html)
 
-## 手順5: Route 53のAlias【無料】
+## 手順5: Route 53のAlias【無料】（実施済み）
 
 > CloudFront宛てのAliasへのクエリは無料。ホストゾーン代は手順1のとおり。
 
@@ -476,6 +476,19 @@ for type in A AAAA; do
 done
 ```
 
+実施したときの結果:
+
+```text
+== A
+3.175.115.123
+3.175.115.118
+3.175.115.13
+3.175.115.37
+== AAAA
+2600:9000:2927:5200:1c:d7e3:c580:93a1
+（ほか7件）
+```
+
 参考: [AliasTarget](https://docs.aws.amazon.com/Route53/latest/APIReference/API_AliasTarget.html)
 
 ## 手順6: ビルドと配信、403の再現と修正【有料】
@@ -483,23 +496,23 @@ done
 > **有料:** S3へのアップロードはリクエスト数に応じてかかる（ごくわずか）。
 > **無料枠あり:** invalidationは月1,000パス、CloudFront Functionsは月200万回まで無料。
 
-### 6-1. Node.jsとリポジトリを用意する（最初の1回）
+### 6-1. リポジトリとNode.jsを用意する（最初の1回）
 
 ```bash
 cd ~
-git clone https://github.com/devil-works/aws-astro-static-site.git
-cd ~/aws-astro-static-site
+[ -d aws-astro-static-site ] || git clone https://github.com/devil-works/aws-astro-static-site.git
+cd ~/aws-astro-static-site && git pull -q
+
+node -e 'const [a,b,c]=process.versions.node.split(".").map(Number);
+process.exit(a%2==0&&(a>22||a==22&&(b>23||b==23&&c>=4))?0:1)' || {
+  curl -s -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.42.0/install.sh | bash > /dev/null
+  . ~/.nvm/nvm.sh
+  nvm install
+}
 node --version
 ```
 
-Node.jsが22.23.4より古い場合や奇数版の場合は、nvmで入れる。版は `.nvmrc` から読まれる。
-
-```bash
-curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.42.0/install.sh | bash
-. ~/.nvm/nvm.sh
-nvm install
-node --version
-```
+Astroには22.23.4以上の偶数版のNode.jsが必要。最初から入っている版が合わないときだけ、nvmで `.nvmrc` の版（24系）を入れる。
 
 ### 6-2. ビルドしてS3に置く
 
