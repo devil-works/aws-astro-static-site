@@ -108,6 +108,11 @@ Astroの公式 `minimal` 雛形をもとに、2ページだけのサイトを用
 1. Route 53で「ホストゾーンの作成」を開く。
 2. ドメイン名を `aws.devil-code.com`、タイプを「パブリックホストゾーン」にして作る。
 3. NSレコードの値4本を控える。最初からあるNSとSOAは変更しない。
+
+   ![Route 53でaws.devil-code.comのホストゾーンが作成され、NSとSOAの2レコードが表示されている](images/step1-route53-hosted-zone.png)
+
+   *ホストゾーン作成直後の画面。NSの行の4つの値を、次の手順でCloudflareに登録する。*
+
 4. Cloudflareで `devil-code.com` の「DNS」→「レコード」を開く。
 5. タイプ `NS`、名前 `aws` で、4本を1件ずつ登録する。
 
