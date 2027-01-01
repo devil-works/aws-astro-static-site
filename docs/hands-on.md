@@ -1,9 +1,9 @@
-# 手順書: Astro静的サイトをAWSで公開する（1周目・コンソール）
+# 手順書: Astro静的サイトをAWSで公開する（1周目・CLI）
 
 `https://aws.devil-code.com` で、AstroのサイトをS3 + CloudFront + ACM + Route 53から公開する手順です。
 
 > **この手順書の状態（2027-01-02時点）**
-> AWS側の手順2〜7は、公式ドキュメントをもとにした**未実施の計画**です。実施したら「進み具合」を更新し、画面や結果が違った箇所を直します。
+> AWS側の手順3〜7は、公式ドキュメントをもとにした**未実施の計画**です。コマンドはAWSの模擬環境（moto）で試しましたが、関数のテストと発行は模擬環境が対応しておらず、実際のAWSでも未確認です。実施したら「進み具合」を更新し、画面や結果が違った箇所を直します。
 
 ## 作業する場所
 
@@ -11,8 +11,8 @@
 
 | 手順 | 場所 |
 |---|---|
-| 1、3〜5、7 | AWSコンソール（1と7はCloudflareの画面も使う） |
-| 2、6 | AWS CloudShell（コンソール内のターミナル） |
+| 1 | AWSコンソールとCloudflareの画面 |
+| 2〜7 | AWS CloudShell（コンソール内のターミナル）。7ではCloudflareの画面も使う |
 
 ## アカウントの前提（プロジェクト型）
 
@@ -37,7 +37,7 @@ CloudFrontとRoute 53はグローバルサービスなので、コンソール�
 |---|---|---|---|
 | 0 | Astroサイトを作る | — | 実施済み（2027-01-02） |
 | 1 | Route 53のホストゾーンと委任 | **【有料】** | 実施済み（2027-01-02） |
-| 2 | ACM証明書 | 【無料】 | 未実施 |
+| 2 | ACM証明書 | 【無料】 | 実施済み（2027-01-02） |
 | 3 | S3バケット | **【有料】** | 未実施 |
 | 4 | CloudFront + OAC | 【無料枠あり】 | 未実施 |
 | 5 | Route 53のAlias | 【無料】 | 未実施 |
@@ -74,7 +74,7 @@ flowchart LR
 | 【無料枠あり】 | CloudFront Functions | 月200万回の実行まで無料。超過分は100万回あたり0.10ドル | 6 |
 | 【無料枠あり】 | CloudFront invalidation | 月1,000パスまで無料。`/*` は1パスと数える | 6 |
 | 【無料】 | ACM証明書 | CloudFrontで使うものは無料 | 2 |
-| 【無料】 | CloudShell | 本体は無料。S3などの利用分は別 | 2、6 |
+| 【無料】 | CloudShell | 本体は無料。S3などの利用分は別 | 2〜7 |
 
 このサイトは数ファイルだけなので、S3の費用はごくわずか。主な費用はホストゾーンの月0.50ドルになる。無料枠のクレジットがあるアカウントでも、表記はクレジットを使う前の料金で付けている。
 
@@ -83,7 +83,7 @@ flowchart LR
 ## 公開リポジトリでの注意
 
 - アクセスキー、パスワード、AWSアカウントID（12桁）、それを含むARNは書かない。
-- この手順書では `<バケット名>` `<アカウントID>` `<ディストリビューションID>` と書く。実際の値に置き換えたものはコミットしない。
+- バケット名やディストリビューションIDなどの実際の値は、CloudShellの `~/handson/env.sh` に置く。リポジトリには入れない。
 - push前に `git status` と `git diff --cached` で中身を見る。
 
 ---
@@ -101,9 +101,47 @@ Astroの公式 `minimal` 雛形をもとに、2ページだけのサイトを用
 
 **完了条件:** `npm run build` で `dist/index.html` と `dist/about/index.html` ができる。→ 確認済み
 
+## 準備: CloudShellで変数を用意する【無料】
+
+コンソールの右上のリージョンがシドニーになっていることを確かめ、上部のアイコンからCloudShellを開く。コンソールのサインインを引き継ぐので、アクセスキーは作らない。
+
+最初の1回だけ実行する。
+
+```bash
+mkdir -p ~/handson
+cat > ~/handson/env.sh <<'EOS'
+export AWS_PAGER=""
+export AWS_REGION=ap-southeast-2
+DOMAIN=aws.devil-code.com
+save() {
+  case "${!1}" in
+    ""|None) echo "$1 を取得できていません" ;;
+    *) echo "$1='${!1}'" >> ~/handson/env.sh ;;
+  esac
+}
+EOS
+source ~/handson/env.sh
+```
+
+- `AWS_PAGER=""`: 長い出力で画面が止まらないようにする。
+- `AWS_REGION`: 何も指定しないコマンドの対象をシドニーにする。
+- `save 変数名`: 作ったもののIDを `env.sh` に書き足す。空なら知らせる。
+
+**CloudShellを開き直したら、まずこれを実行する。** 保存したIDがすべて戻る。
+
+```bash
+source ~/handson/env.sh
+```
+
+> `env.sh` にはアカウントIDを含むARNが入る。リポジトリの外（`~/handson`）に置き、中身を画面で共有しない。手順のコマンドは、アカウントIDを表示しないように出力を絞っている。
+
+「作る」コマンドは1回だけ実行する。2回実行すると、同じものが2つできるか、エラーになる。
+
 ## 手順1: Route 53のホストゾーンと委任【有料】（実施済み）
 
 > **有料:** ホストゾーンを作ると月0.50ドルかかる。作成から12時間以内に削除すればかからない。
+
+この手順はコンソールで実施した。同じことをするCLIは後ろに載せる。
 
 1. Route 53で「ホストゾーンの作成」を開く。
 2. ドメイン名を `aws.devil-code.com`、タイプを「パブリックホストゾーン」にして作る。
@@ -116,58 +154,94 @@ Astroの公式 `minimal` 雛形をもとに、2ページだけのサイトを用
 4. Cloudflareで `devil-code.com` の「DNS」→「レコード」を開く。
 5. タイプ `NS`、名前 `aws` で、4本を1件ずつ登録する。
 
-![CloudflareのDNSレコード一覧で、名前がawsのNSレコードが4件登録されている](images/step1-cloudflare-ns.png)
+   ![CloudflareのDNSレコード一覧で、名前がawsのNSレコードが4件登録されている](images/step1-cloudflare-ns.png)
 
-*Cloudflareへの登録後の画面。表の見出しと `aws` の4行だけを抜き出している。ほかのレコードは省略。*
+   *Cloudflareへの登録後の画面。表の見出しと `aws` の4行だけを抜き出している。ほかのレコードは省略。*
 
-**完了条件:** 次のコマンドで、Route 53の4本が返る。→ 確認済み
+<details>
+<summary>CLIで作る場合（実施済みなら実行しない。ホストゾーンが2つになる）</summary>
+
+```text
+aws route53 create-hosted-zone --name "$DOMAIN" \
+  --caller-reference "$(date +%s)" \
+  --query 'DelegationSet.NameServers' --output text
+```
+
+`--caller-reference` は、同じリクエストの二重実行を防ぐための一意な文字列。Cloudflareへの登録は画面で行う。
+
+</details>
+
+作ったホストゾーンのIDを取り出して保存する。以降の手順で使う。
 
 ```bash
-dig NS aws.devil-code.com +short
+ZONE_ID=$(aws route53 list-hosted-zones-by-name --dns-name "$DOMAIN" \
+  --query "HostedZones[?Name=='$DOMAIN.'].Id | [0]" --output text)
+save ZONE_ID
+echo "$ZONE_ID"
+```
+
+**確認:** Route 53の4本が返る。→ 確認済み
+
+```bash
+curl -s "https://dns.google/resolve?name=$DOMAIN&type=NS" | jq -r '.Answer[].data'
 ```
 
 **別の案:** CloudflareにCNAMEを1本置くだけでも公開でき、ホストゾーン代もかかりません。今回はRoute 53のAliasと委任を試すため、この構成にします。
 
 参考: [Cloudflare: Delegate subdomains](https://developers.cloudflare.com/dns/manage-dns-records/how-to/subdomains-outside-cloudflare/)
 
-## 手順2: ACM証明書【無料】
+## 手順2: ACM証明書【無料】（実施済み）
 
-CloudFrontで使う証明書は**米国東部（バージニア北部）us-east-1**に必要。プロジェクト型のアカウントではコンソールから us-east-1 を開けないので、シドニーのCloudShellからリージョンを指定して発行する。
+CloudFrontで使う証明書は**米国東部（バージニア北部）us-east-1**に必要。この手順だけ `--region us-east-1` を付ける。
 
-1. 証明書をリクエストする。
+1. 証明書をリクエストする。発行済みや検証待ちのものがあれば、作らずにそれを使う。
+
    ```bash
-   ARN=$(aws acm request-certificate --region us-east-1 \
-     --domain-name aws.devil-code.com --validation-method DNS \
-     --query CertificateArn --output text)
-   [ -n "$ARN" ] && echo OK
+   CERT_ARN=$(aws acm list-certificates --region us-east-1 \
+     --query "CertificateSummaryList[?DomainName=='$DOMAIN'].CertificateArn | [0]" --output text)
+   if [ "$CERT_ARN" = None ]; then
+     CERT_ARN=$(aws acm request-certificate --region us-east-1 \
+       --domain-name "$DOMAIN" --validation-method DNS \
+       --query CertificateArn --output text)
+   fi
+   save CERT_ARN
    ```
+
+   何も表示されなければ成功。`--validation-method DNS` は、指定されたCNAMEをDNSに置けるかどうかで、ドメインの持ち主か確かめる方法。
+
 2. 10秒ほど待ち、検証用のCNAMEをRoute 53に作る。
+
    ```bash
-   ZONE=$(aws route53 list-hosted-zones-by-name --dns-name aws.devil-code.com \
-     --query 'HostedZones[0].Id' --output text)
-   read NAME VALUE < <(aws acm describe-certificate --region us-east-1 \
-     --certificate-arn "$ARN" --output text \
-     --query 'Certificate.DomainValidationOptions[0].ResourceRecord.[Name,Value]')
-   aws route53 change-resource-record-sets --hosted-zone-id "$ZONE" --change-batch \
-   "{\"Changes\":[{\"Action\":\"UPSERT\",\"ResourceRecordSet\":{\"Name\":\"$NAME\",\"Type\":\"CNAME\",\"TTL\":300,\"ResourceRecords\":[{\"Value\":\"$VALUE\"}]}}]}"
-   ```
-3. 発行を待つ。
-   ```bash
-   aws acm wait certificate-validated --region us-east-1 --certificate-arn "$ARN" && echo 発行済み
+   aws acm describe-certificate --region us-east-1 --certificate-arn "$CERT_ARN" \
+     --query 'Certificate.DomainValidationOptions[0].ResourceRecord' --output json |
+   jq '{Changes: [{Action: "UPSERT", ResourceRecordSet:
+        {Name, Type, TTL: 300, ResourceRecords: [{Value}]}}]}' > ~/handson/validation.json
+
+   aws route53 change-resource-record-sets --hosted-zone-id "$ZONE_ID" \
+     --change-batch file://$HOME/handson/validation.json \
+     --query 'ChangeInfo.Status' --output text
    ```
 
-CloudShellを開き直すと `ARN` は消える。リクエストし直さず、次のコマンドで取り直す。
+   ACMが指定したCNAMEを読み取り、Route 53に渡す形のJSONに直して登録している。`UPSERT` は「なければ作り、あれば上書き」。`PENDING` と出れば受け付けられている。
+
+3. 発行を待つ。
+
+   ```bash
+   aws acm wait certificate-validated --region us-east-1 --certificate-arn "$CERT_ARN" && echo 発行済み
+   ```
+
+**確認:** `ISSUED` と表示される。
 
 ```bash
-ARN=$(aws acm list-certificates --region us-east-1 \
-  --query "CertificateSummaryList[?DomainName=='aws.devil-code.com'].CertificateArn | [0]" --output text)
+aws acm describe-certificate --region us-east-1 --certificate-arn "$CERT_ARN" \
+  --query 'Certificate.[DomainName,Status]' --output text
 ```
 
-ARNにはアカウントIDが含まれるので、画面の共有やコミットに注意する。
+![CloudShellで証明書のリクエスト、検証用CNAMEの登録、発行待ちを実行し、「発行済み」と表示されている](images/step2-acm-issued.png)
 
-**完了条件:** 3のコマンドで「発行済み」と表示される。
+*実施したときの画面。書き換える前のコマンドなので書き方は少し違うが、していることは同じ。*
 
-- 検証に最大30分かかることがある。72時間以内に検証できないと失敗し、リクエストし直しになる。
+- 検証に最大30分かかることがある。今回はCNAMEの登録から2分以内に発行された。72時間以内に検証できないと失敗し、リクエストし直しになる。
 - 検証用CNAMEは消さない。自動更新に使われる。
 
 参考: [ACM: DNS validation](https://docs.aws.amazon.com/acm/latest/userguide/dns-validation.html)
@@ -176,11 +250,31 @@ ARNにはアカウントIDが含まれるので、画面の共有やコミット
 
 > **有料:** 保存した容量とリクエスト数に応じてかかる。このサイトの大きさならごくわずか。
 
-1. バケットを作る。リージョンは**シドニー（ap-southeast-2）**。CloudFrontのオリジンはどのリージョンでもよい。
-2. 「パブリックアクセスをすべてブロック」はオンのままにする。
-3. 静的ウェブサイトホスティングは有効にしない。
+1. バケットを作る。名前は世界中で重複できないので、日付と乱数を付ける。
 
-**完了条件:** ブロックパブリックアクセスが4項目ともオンになっている。
+   ```bash
+   BUCKET="aws-devil-code-com-$(date +%Y%m%d)-$RANDOM"
+   aws s3api create-bucket --bucket "$BUCKET" \
+     --create-bucket-configuration LocationConstraint="$AWS_REGION" > /dev/null &&
+   save BUCKET && echo "$BUCKET"
+   ```
+
+   `LocationConstraint` がバケットを置くリージョン。CloudFrontのオリジンはどのリージョンでもよい。
+
+2. パブリックアクセスのブロックを4項目ともオンにする。新しいバケットは最初からオンだが、明示しておく。
+
+   ```bash
+   aws s3api put-public-access-block --bucket "$BUCKET" \
+     --public-access-block-configuration \
+     BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+   ```
+
+**確認:** 4項目とも `true` で、リージョンが `ap-southeast-2`。
+
+```bash
+aws s3api get-public-access-block --bucket "$BUCKET" --query PublicAccessBlockConfiguration
+aws s3api get-bucket-location --bucket "$BUCKET" --output text
+```
 
 **別の案:** ウェブサイトホスティングを使うとサブディレクトリの `index.html` は解決されますが、そのエンドポイントではOACを使えません。今回はバケットを非公開に保つことを優先します。
 
@@ -188,74 +282,161 @@ ARNにはアカウントIDが含まれるので、画面の共有やコミット
 
 > **無料枠あり:** 月1TB、1,000万リクエストを超えると課金される。
 
-1. ディストリビューションを作る。種類は「Single website or app」。
-2. オリジンに手順3のバケットを選ぶ。ウェブサイトエンドポイントは選ばない。
-3. オリジンアクセスにOACを設定する。
-4. 代替ドメイン名に `aws.devil-code.com`、証明書に手順2のものを設定する。
-5. デフォルトルートオブジェクトを `index.html` にする。先頭に `/` を付けると403の原因になる。
-6. バケットポリシーを確認する。なければ次の内容を追加する。
+1. OAC（オリジンアクセスコントロール）を作る。CloudFrontがS3へのリクエストに署名するための設定。
 
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Sid": "AllowCloudFrontServicePrincipalReadOnly",
-      "Effect": "Allow",
-      "Principal": { "Service": "cloudfront.amazonaws.com" },
-      "Action": "s3:GetObject",
-      "Resource": "arn:aws:s3:::<バケット名>/*",
-      "Condition": {
-        "StringEquals": {
-          "AWS:SourceArn": "arn:aws:cloudfront::<アカウントID>:distribution/<ディストリビューションID>"
-        }
-      }
-    }
-  ]
-}
+   ```bash
+   OAC_ID=$(aws cloudfront create-origin-access-control \
+     --origin-access-control-config \
+     Name=aws-devil-code-com,SigningProtocol=sigv4,SigningBehavior=always,OriginAccessControlOriginType=s3 \
+     --query 'OriginAccessControl.Id' --output text)
+   save OAC_ID; echo "$OAC_ID"
+   ```
+
+2. ディストリビューションの設定ファイルを作る。
+
+   ```bash
+   cat > ~/handson/dist.json <<EOS
+   {
+     "CallerReference": "handson-$(date +%s)",
+     "Comment": "aws.devil-code.com",
+     "Enabled": true,
+     "IsIPV6Enabled": true,
+     "HttpVersion": "http2and3",
+     "DefaultRootObject": "index.html",
+     "Aliases": { "Quantity": 1, "Items": ["$DOMAIN"] },
+     "ViewerCertificate": {
+       "ACMCertificateArn": "$CERT_ARN",
+       "SSLSupportMethod": "sni-only",
+       "MinimumProtocolVersion": "TLSv1.2_2021"
+     },
+     "Origins": {
+       "Quantity": 1,
+       "Items": [{
+         "Id": "s3",
+         "DomainName": "$BUCKET.s3.$AWS_REGION.amazonaws.com",
+         "OriginAccessControlId": "$OAC_ID",
+         "S3OriginConfig": { "OriginAccessIdentity": "" }
+       }]
+     },
+     "DefaultCacheBehavior": {
+       "TargetOriginId": "s3",
+       "ViewerProtocolPolicy": "redirect-to-https",
+       "CachePolicyId": "658327ea-f89d-4fab-a63d-7e88639e58f6",
+       "Compress": true
+     }
+   }
+   EOS
+   jq -e . ~/handson/dist.json > /dev/null && echo JSONは正しい形
+   ```
+
+   | 設定 | 意味 |
+   |---|---|
+   | `DefaultRootObject` | `/` へのアクセスで返すファイル。先頭に `/` を付けると403の原因になる |
+   | `Aliases` と `ViewerCertificate` | 独自ドメインと、手順2の証明書 |
+   | `OriginAccessControlId` | 1で作ったOAC |
+   | `OriginAccessIdentity` が空 | 旧方式のOAIは使わない |
+   | `ViewerProtocolPolicy` | HTTPで来たらHTTPSへ転送する |
+   | `CachePolicyId` | AWSが用意した `CachingOptimized`。標準で24時間キャッシュする |
+
+   AWS WAFは指定していない。プロジェクト型のアカウントでは、CloudFrontと組み合わせて使えないため。定額プランにも加入しないので、料金は従量課金になる。
+
+3. ディストリビューションを作る。
+
+   ```bash
+   DIST_ID=$(aws cloudfront create-distribution \
+     --distribution-config file://$HOME/handson/dist.json \
+     --query 'Distribution.Id' --output text)
+   save DIST_ID; echo "$DIST_ID"
+   ```
+
+4. このディストリビューションだけに、バケットの読み取りを許可する。
+
+   ```bash
+   DIST_ARN=$(aws cloudfront get-distribution --id "$DIST_ID" --query 'Distribution.ARN' --output text)
+   jq -n --arg bucket "$BUCKET" --arg arn "$DIST_ARN" '{
+     Version: "2012-10-17",
+     Statement: [{
+       Sid: "AllowCloudFrontServicePrincipalReadOnly",
+       Effect: "Allow",
+       Principal: {Service: "cloudfront.amazonaws.com"},
+       Action: "s3:GetObject",
+       Resource: "arn:aws:s3:::\($bucket)/*",
+       Condition: {StringEquals: {"AWS:SourceArn": $arn}}
+     }]
+   }' > ~/handson/policy.json
+   aws s3api put-bucket-policy --bucket "$BUCKET" --policy file://$HOME/handson/policy.json && echo OK
+   ```
+
+   `Condition` がないと、ほかの人のCloudFrontからも読めてしまうおそれがある。
+
+5. 世界中の拠点への反映を待つ。
+
+   ```bash
+   aws cloudfront wait distribution-deployed --id "$DIST_ID" && echo 反映済み
+   ```
+
+**確認:** 状態が `Deployed`、ドメインが `aws.devil-code.com`、OACのIDが1と同じ。
+
+```bash
+aws cloudfront get-distribution --id "$DIST_ID" --output json \
+  --query 'Distribution.{Status:Status,Alias:DistributionConfig.Aliases.Items[0],OAC:DistributionConfig.Origins.Items[0].OriginAccessControlId}'
 ```
 
-**完了条件:** デプロイが終わり、証明書とOACが設定されている。表示の確認は手順6で行う。
+表示の確認は手順6で行う。支出上限に近づいていると、ディストリビューションの新規作成は止められる。
 
-**画面で選ぶときの注意**
-
-- **AWS WAFは無効にする。** プロジェクト型のアカウントでは、CloudFrontと組み合わせて使えない。
-- **料金は従量課金を選ぶ。** 定額プランはWAFのweb ACLが必須で、AWS Free Tierを利用中のアカウントも対象外とされている。
-- **支出上限に近づいていると作成できない。** 上限が近いと、ディストリビューションの新規作成が止められる。
-
-参考: [CloudFront: Restrict access to an S3 origin](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html) / [Default root object](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DefaultRootObject.html) / [定額プラン](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html)
+参考: [S3オリジンへのアクセス制限](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html) / [デフォルトルートオブジェクト](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DefaultRootObject.html) / [マネージドキャッシュポリシー](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-cache-policies.html) / [定額プラン](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html)
 
 ## 手順5: Route 53のAlias【無料】
 
 > CloudFront宛てのAliasへのクエリは無料。ホストゾーン代は手順1のとおり。
 
-ホストゾーン `aws.devil-code.com` に、次の2件を作る。レコード名は空欄にする。すでに作られていれば、宛先だけ確認する。
-
-| タイプ | エイリアス | 宛先 |
-|---|---|---|
-| A | オン | 手順4のディストリビューション |
-| AAAA | オン | 手順4のディストリビューション |
-
-**完了条件:** 両方のコマンドでIPアドレスが返る。
+`aws.devil-code.com` への問い合わせに、CloudFrontのIPアドレスを返すようにする。AはIPv4、AAAAはIPv6。
 
 ```bash
-dig A aws.devil-code.com +short
-dig AAAA aws.devil-code.com +short
+DIST_DOMAIN=$(aws cloudfront get-distribution --id "$DIST_ID" --query 'Distribution.DomainName' --output text)
+save DIST_DOMAIN
+
+jq -n --arg name "$DOMAIN" --arg target "$DIST_DOMAIN" '{
+  Changes: [("A", "AAAA") | {
+    Action: "UPSERT",
+    ResourceRecordSet: {
+      Name: $name, Type: .,
+      AliasTarget: {HostedZoneId: "Z2FDTNDATAQYW2", DNSName: $target, EvaluateTargetHealth: false}
+    }
+  }]
+}' > ~/handson/alias.json
+
+aws route53 change-resource-record-sets --hosted-zone-id "$ZONE_ID" \
+  --change-batch file://$HOME/handson/alias.json \
+  --query 'ChangeInfo.Status' --output text
 ```
+
+- `Z2FDTNDATAQYW2` は、CloudFront宛てのAliasで必ず使う固定のID。自分のホストゾーンのIDではない。
+- ホストゾーンの頂点（`aws.devil-code.com` そのもの）にはCNAMEを置けない。Aliasなら置ける。
+
+**確認:** 両方でIPアドレスが返る。
+
+```bash
+for type in A AAAA; do
+  echo "== $type"
+  curl -s "https://dns.google/resolve?name=$DOMAIN&type=$type" | jq -r '.Answer[]?.data'
+done
+```
+
+参考: [AliasTarget](https://docs.aws.amazon.com/Route53/latest/APIReference/API_AliasTarget.html)
 
 ## 手順6: ビルドと配信、403の再現と修正【有料】
 
 > **有料:** S3へのアップロードはリクエスト数に応じてかかる（ごくわずか）。
 > **無料枠あり:** invalidationは月1,000パス、CloudFront Functionsは月200万回まで無料。
 
-AWSコンソール上部のアイコンからCloudShellを開く。コンソールのサインインを引き継ぐので、アクセスキーは作らない。
-
-### 準備（最初の1回）
+### 6-1. Node.jsとリポジトリを用意する（最初の1回）
 
 ```bash
-node --version
+cd ~
 git clone https://github.com/devil-works/aws-astro-static-site.git
-cd aws-astro-static-site
+cd ~/aws-astro-static-site
+node --version
 ```
 
 Node.jsが22.23.4より古い場合や奇数版の場合は、nvmで入れる。版は `.nvmrc` から読まれる。
@@ -267,86 +448,218 @@ nvm install
 node --version
 ```
 
-### ビルドと配信
+### 6-2. ビルドしてS3に置く
 
 ```bash
+cd ~/aws-astro-static-site
 npm ci --cache /tmp/npm-cache
 npm run build
-aws s3 sync dist/ s3://<バケット名>/ --delete --dryrun
-aws s3 sync dist/ s3://<バケット名>/ --delete
-aws cloudfront create-invalidation --distribution-id <ディストリビューションID> --paths "/*"
+aws s3 sync dist/ "s3://$BUCKET/" --delete --dryrun
 ```
 
-- CloudShellの保存容量は1GB。npmのキャッシュは、セッション終了時に消える `/tmp` に置いて節約する。
-- 20〜30分操作しないとセッションが切れる。`$HOME` の中身は残るので、開き直して `cd aws-astro-static-site` から続ける。
-- サイトを更新したときは、先に `git pull` する。
-
-参考: [CloudShellの制限](https://docs.aws.amazon.com/cloudshell/latest/userguide/limits.html) / [CloudShellの環境](https://docs.aws.amazon.com/cloudshell/latest/userguide/vm-specs.html)
-
-`--delete` はバケット側にしかないファイルを消す。先に `--dryrun` の出力を見る。
-
-### わざと失敗を確かめる
+`--dryrun` は、何をするかを表示するだけで実行しない。`--delete` はバケット側にしかないファイルを消すので、先に出力を見る。問題なければ実行する。
 
 ```bash
-curl -I https://aws.devil-code.com/
-curl -I https://aws.devil-code.com/about/
+aws s3 sync dist/ "s3://$BUCKET/" --delete
+aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths "/*" \
+  --query 'Invalidation.Status' --output text
 ```
 
-予想: トップは200、`/about/` は403。デフォルトルートオブジェクトはサブディレクトリに効かず、S3に `about/` というオブジェクトもないため。一覧権限（`s3:ListBucket`）がないと、S3は「存在しない」を404ではなく403で返す。
+`create-invalidation` は、CloudFrontに残っている古いキャッシュを消す。
 
-### 直す
+- CloudShellの保存容量は1GB。npmのキャッシュは、セッション終了時に消える `/tmp` に置いて節約する。
+- 20〜30分操作しないとセッションが切れる。`$HOME` の中身は残るので、`source ~/handson/env.sh` から続ける。
+- サイトを更新したときは、先に `git pull` する。
 
-CloudFront Functions（ランタイム2.0）で関数を作って発行し、ビヘイビアの「ビューワーリクエスト」に関連付ける。先に自分で書いてから、下の例と比べる。
+### 6-3. わざと失敗を確かめる
 
-<details>
-<summary>コード例（AWS公式サンプルより）</summary>
-
-```js
-async function handler(event) {
-    var request = event.request;
-    var uri = request.uri;
-
-    // ファイル名がないとき
-    if (uri.endsWith('/')) {
-        request.uri += 'index.html';
-    }
-    // 拡張子がないとき
-    else if (!uri.includes('.')) {
-        request.uri += '/index.html';
-    }
-
-    return request;
-}
+```bash
+for path in / /about/ /about; do
+  printf '%-8s %s\n' "$path" "$(curl -s -o /dev/null -w '%{http_code}' "https://$DOMAIN$path")"
+done
 ```
 
-出典: [CloudFront Functions: Add index.html](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/example_cloudfront_functions_url_rewrite_single_page_apps_section.html)
+予想: `/` は200、`/about/` と `/about` は403。デフォルトルートオブジェクトはサブディレクトリに効かず、S3に `about/` というオブジェクトもないため。一覧権限（`s3:ListBucket`）がないと、S3は「存在しない」を404ではなく403で返す。
 
-</details>
+### 6-4. 直す
 
-エラー応答がキャッシュに残っていれば、もう一度invalidationする。
+CloudFront Functionsで、`/about/` を `/about/index.html` に書き換えてからS3へ渡す。
 
-**完了条件:**
+1. 関数を書く。**まず自分で `~/handson/index-rewrite.js` を書いてから**、下の例と比べる。
 
-- `/`、`/about/`、`/about` がHTTPSで200になる。
-- S3のオブジェクトURLへ直接アクセスすると403になる。
+   ```text
+   nano ~/handson/index-rewrite.js
+   ```
+
+   ヒント: 関数名は `handler`。`event.request.uri` を書き換えて `event.request` を返す。考える場合は「`/` で終わる」「拡張子がない」の2つ。
+
+   <details>
+   <summary>コード例（AWS公式サンプルより）</summary>
+
+   ```js
+   async function handler(event) {
+       var request = event.request;
+       var uri = request.uri;
+
+       // ファイル名がないとき
+       if (uri.endsWith('/')) {
+           request.uri += 'index.html';
+       }
+       // 拡張子がないとき
+       else if (!uri.includes('.')) {
+           request.uri += '/index.html';
+       }
+
+       return request;
+   }
+   ```
+
+   出典: [CloudFront Functions: Add index.html](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/example_cloudfront_functions_url_rewrite_single_page_apps_section.html)
+
+   </details>
+
+2. 関数を作る。この時点では開発用（DEVELOPMENT）で、サイトには影響しない。
+
+   ```bash
+   aws cloudfront create-function --name index-rewrite \
+     --function-config Comment=index-rewrite,Runtime=cloudfront-js-2.0 \
+     --function-code fileb://$HOME/handson/index-rewrite.js \
+     --query 'FunctionSummary.FunctionMetadata.Stage' --output text
+   ```
+
+3. `/about/` を渡して、書き換わるか試す。
+
+   ```bash
+   echo '{"version":"1.0","context":{"eventType":"viewer-request"},"viewer":{"ip":"198.51.100.1"},"request":{"method":"GET","uri":"/about/","querystring":{},"headers":{},"cookies":{}}}' > ~/handson/event.json
+   ETAG=$(aws cloudfront describe-function --name index-rewrite --query ETag --output text)
+   aws cloudfront test-function --name index-rewrite --if-match "$ETAG" \
+     --event-object fileb://$HOME/handson/event.json \
+     --query 'TestResult.[FunctionErrorMessage,FunctionOutput]' --output text
+   ```
+
+   出力の `uri` が `/about/index.html` ならよい。`ETAG` は「自分が見た版から変わっていないこと」を確かめるための値で、CloudFrontの更新や削除で必要になる。
+
+4. 関数を発行し、ディストリビューションに関連付ける。
+
+   ```bash
+   aws cloudfront publish-function --name index-rewrite --if-match "$ETAG" \
+     --query 'FunctionSummary.FunctionMetadata.Stage' --output text
+   FN_ARN=$(aws cloudfront describe-function --name index-rewrite --stage LIVE \
+     --query 'FunctionSummary.FunctionMetadata.FunctionARN' --output text)
+
+   ETAG=$(aws cloudfront get-distribution-config --id "$DIST_ID" --query ETag --output text)
+   aws cloudfront get-distribution-config --id "$DIST_ID" --query DistributionConfig --output json |
+   jq --arg arn "$FN_ARN" '.DefaultCacheBehavior.FunctionAssociations =
+     {Quantity: 1, Items: [{EventType: "viewer-request", FunctionARN: $arn}]}' > ~/handson/dist-new.json
+   aws cloudfront update-distribution --id "$DIST_ID" --if-match "$ETAG" \
+     --distribution-config file://$HOME/handson/dist-new.json \
+     --query 'Distribution.Status' --output text
+   ```
+
+   `update-distribution` は設定全体の置き換えなので、今の設定を取り出し、関数の部分だけ足して送り返している。
+
+5. 反映を待ち、403のキャッシュを消す。
+
+   ```bash
+   aws cloudfront wait distribution-deployed --id "$DIST_ID" && echo 反映済み
+   aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths "/*" \
+     --query 'Invalidation.Status' --output text
+   ```
+
+**確認:** 6-3のコマンドをもう一度実行し、3つとも200になる。S3へ直接アクセスすると403になる。
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' "https://$BUCKET.s3.$AWS_REGION.amazonaws.com/index.html"
+```
+
+参考: [CloudShellの制限](https://docs.aws.amazon.com/cloudshell/latest/userguide/limits.html) / [CloudShellの環境](https://docs.aws.amazon.com/cloudshell/latest/userguide/vm-specs.html) / [関数の関連付け](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/associate-function.html)
 
 ## 手順7: 片付け（課金を止める）
 
-使い続けない場合は、次の順で消す。ホストゾーンは、残っている限り毎月0.50ドルかかる。
+使い続けない場合だけ行う。**削除は元に戻せない。** ホストゾーンは、残っている限り毎月0.50ドルかかる。
 
-1. Route 53のA / AAAAレコードを削除する。
-2. CloudFrontのディストリビューションを無効にし、反映後に削除する。定額プランに入っている場合は、先にプランを解約する。
-3. CloudFront FunctionとOACを削除する。
-4. ACM証明書を削除する。
-5. S3バケットを空にして削除する。
-6. **Cloudflareの `aws` のNSレコード4件を先に削除**し、TTLが切れるまで待つ。
-7. ホストゾーンに残った検証用CNAMEを消し、ホストゾーンを削除する。
+1. `source ~/handson/env.sh` を実行し、消す対象を確かめる。
 
-6と7の順番を逆にすると、委任だけが残り、第三者にサブドメインを乗っ取られるおそれがある。
+   ```bash
+   source ~/handson/env.sh
+   echo "ドメイン: $DOMAIN / バケット: $BUCKET / ディストリビューション: $DIST_ID / ゾーン: $ZONE_ID"
+   ```
 
-**完了条件:** 各コンソールに対象のリソースがなく、`dig NS aws.devil-code.com +short` が何も返さない。
+   どれか空なら、先に進まない。
 
-参考: [Route 53: Deleting a public hosted zone](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/DeleteHostedZone.html)
+2. AとAAAAのレコードを消す。
+
+   ```bash
+   aws route53 list-resource-record-sets --hosted-zone-id "$ZONE_ID" --output json |
+   jq '{Changes: [.ResourceRecordSets[] | select(.Type == "A" or .Type == "AAAA") |
+        {Action: "DELETE", ResourceRecordSet: .}]}' > ~/handson/delete-alias.json
+   aws route53 change-resource-record-sets --hosted-zone-id "$ZONE_ID" \
+     --change-batch file://$HOME/handson/delete-alias.json --query 'ChangeInfo.Status' --output text
+   ```
+
+3. ディストリビューションを無効にし、反映を待ってから消す。有効なままでは消せない。
+
+   ```bash
+   ETAG=$(aws cloudfront get-distribution-config --id "$DIST_ID" --query ETag --output text)
+   aws cloudfront get-distribution-config --id "$DIST_ID" --query DistributionConfig --output json |
+   jq '.Enabled = false' > ~/handson/dist-off.json
+   aws cloudfront update-distribution --id "$DIST_ID" --if-match "$ETAG" \
+     --distribution-config file://$HOME/handson/dist-off.json \
+     --query 'Distribution.DistributionConfig.Enabled' --output text
+   aws cloudfront wait distribution-deployed --id "$DIST_ID" && echo 反映済み
+
+   ETAG=$(aws cloudfront get-distribution-config --id "$DIST_ID" --query ETag --output text)
+   aws cloudfront delete-distribution --id "$DIST_ID" --if-match "$ETAG" && echo 削除済み
+   ```
+
+4. 関数とOACを消す。
+
+   ```bash
+   ETAG=$(aws cloudfront describe-function --name index-rewrite --query ETag --output text)
+   aws cloudfront delete-function --name index-rewrite --if-match "$ETAG" && echo 関数を削除
+
+   ETAG=$(aws cloudfront get-origin-access-control --id "$OAC_ID" --query ETag --output text)
+   aws cloudfront delete-origin-access-control --id "$OAC_ID" --if-match "$ETAG" && echo OACを削除
+   ```
+
+5. 証明書とバケットを消す。`s3 rb --force` は、中身をすべて消してからバケットを消す。
+
+   ```bash
+   aws acm delete-certificate --region us-east-1 --certificate-arn "$CERT_ARN" && echo 証明書を削除
+   aws s3 rb "s3://$BUCKET" --force
+   ```
+
+6. **Cloudflareで `aws` のNSレコード4件を消し**、TTL（300秒）が過ぎるまで待つ。
+
+   ホストゾーンを先に消すと、委任だけが残り、第三者にサブドメインを乗っ取られるおそれがある。次のコマンドで何も返らなくなってから進む。
+
+   ```bash
+   curl -s "https://dns.google/resolve?name=$DOMAIN&type=NS" | jq -r '.Answer[]?.data'
+   ```
+
+7. 残った検証用CNAMEと、ホストゾーンを消す。NSとSOA以外のレコードが残っていると消せない。
+
+   ```bash
+   aws route53 list-resource-record-sets --hosted-zone-id "$ZONE_ID" --output json |
+   jq '{Changes: [.ResourceRecordSets[] | select(.Type != "NS" and .Type != "SOA") |
+        {Action: "DELETE", ResourceRecordSet: .}]}' > ~/handson/delete-rest.json
+   aws route53 change-resource-record-sets --hosted-zone-id "$ZONE_ID" \
+     --change-batch file://$HOME/handson/delete-rest.json --query 'ChangeInfo.Status' --output text
+   aws route53 delete-hosted-zone --id "$ZONE_ID" --query 'ChangeInfo.Status' --output text
+   ```
+
+**確認:** どれも空、または `None` になる。
+
+```bash
+aws cloudfront list-distributions --query "DistributionList.Items[?Id=='$DIST_ID'].Id" --output text
+aws s3api list-buckets --query "Buckets[?Name=='$BUCKET'].Name" --output text
+aws acm list-certificates --region us-east-1 --query "CertificateSummaryList[?DomainName=='$DOMAIN'].DomainName" --output text
+aws route53 list-hosted-zones-by-name --dns-name "$DOMAIN" --query "HostedZones[?Name=='$DOMAIN.'].Name" --output text
+```
+
+すべて消えたら、`rm -r ~/handson ~/aws-astro-static-site` でCloudShellの作業ファイルも消せる。
+
+参考: [Route 53: Deleting a public hosted zone](https://docs.aws.amazon.com/Route53/latest/DeveloperGuide/DeleteHostedZone.html) / [CloudFront: Delete a distribution](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/HowToDeleteDistribution.html)
 
 ## 実施の記録
 
@@ -354,4 +667,4 @@ async function handler(event) {
 
 | 日付 | 手順 | かかった時間 | 詰まった点と解決方法 |
 |---|---|---|---|
-| 2027-01-02 | 2 | — | **ACMのコンソールで us-east-1 を開けない。**「リージョンは利用できません」と出て、高度な機能の有効化を勧められた。原因は、リージョンがシドニーに固定されるプロジェクト型アカウントだったこと。公開されているポリシーでは us-east-1 のACM操作は拒否されていないため、CloudShellからCLIで発行する方法に変えた（結果は確認中） |
+| 2027-01-02 | 2 | CNAME登録から発行まで2分以内 | **ACMのコンソールで us-east-1 を開けない。**「リージョンは利用できません」と出て、高度な機能の有効化を勧められた。原因は、リージョンがシドニーに固定されるプロジェクト型アカウントだったこと。公開されているポリシーでは us-east-1 のACM操作は拒否されていないため、CloudShellからCLIで発行する方法に変えたところ、発行できた |
