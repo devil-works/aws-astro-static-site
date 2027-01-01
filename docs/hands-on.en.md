@@ -50,16 +50,9 @@ References: [Project Regions](https://docs.aws.amazon.com/accounts/latest/refere
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  U[Visitor] -->|DNS lookup| CF_DNS[Cloudflare DNS<br/>devil-code.com]
-  CF_DNS -->|NS delegation| R53[Route 53<br/>aws.devil-code.com]
-  R53 -->|Alias A / AAAA| CDN[CloudFront]
-  U -->|HTTPS| CDN
-  ACM[ACM certificate<br/>us-east-1] -.-> CDN
-  FN[CloudFront Functions<br/>URI rewrite] -.-> CDN
-  CDN -->|Signed with OAC| S3[S3 bucket<br/>private]
-```
+![Architecture diagram. Visitors resolve the name through Cloudflare DNS, which delegates to Route 53, whose alias records point to CloudFront over HTTPS. CloudFront uses an ACM certificate in us-east-1 and CloudFront Functions, and reads a private S3 bucket in Sydney with OAC-signed requests](images/architecture.en.png)
+
+*Uses the official AWS Architecture Icons (July 31, 2026 release). Editable SVG: [architecture.en.svg](images/architecture.en.svg)*
 
 ## Estimated cost (checked against official sources on 2027-01-02)
 

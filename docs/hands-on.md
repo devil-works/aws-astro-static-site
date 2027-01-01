@@ -48,16 +48,9 @@ CloudFrontとRoute 53はグローバルサービスなので、コンソール�
 
 ## 構成
 
-```mermaid
-flowchart LR
-  U[閲覧者] -->|名前解決| CF_DNS[Cloudflare DNS<br/>devil-code.com]
-  CF_DNS -->|NSで委任| R53[Route 53<br/>aws.devil-code.com]
-  R53 -->|Alias A / AAAA| CDN[CloudFront]
-  U -->|HTTPS| CDN
-  ACM[ACM証明書<br/>us-east-1] -.-> CDN
-  FN[CloudFront Functions<br/>URI書き換え] -.-> CDN
-  CDN -->|OACで署名| S3[S3バケット<br/>非公開]
-```
+![構成図。閲覧者はCloudflare DNSで名前解決し、委任先のRoute 53のAliasからCloudFrontにHTTPSで接続する。CloudFrontはus-east-1のACM証明書とCloudFront Functionsを使い、シドニーの非公開S3バケットをOACの署名付きリクエストで読む](images/architecture.ja.png)
+
+*AWS公式のアーキテクチャアイコン（2026年7月31日版）を使用。編集用のSVG: [architecture.ja.svg](images/architecture.ja.svg)*
 
 ## 費用の目安（2027-01-02に公式情報を確認）
 

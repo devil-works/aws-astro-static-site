@@ -24,16 +24,9 @@ Publish a static site over HTTPS on a custom domain, while meeting these conditi
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  U[Visitor] -->|DNS lookup| CF_DNS[Cloudflare DNS<br/>devil-code.com]
-  CF_DNS -->|NS delegation| R53[Route 53<br/>aws.devil-code.com]
-  R53 -->|Alias A / AAAA| CDN[CloudFront]
-  U -->|HTTPS| CDN
-  ACM[ACM certificate<br/>us-east-1] -.-> CDN
-  FN[CloudFront Functions<br/>URI rewrite] -.-> CDN
-  CDN -->|Signed with OAC| S3[S3 bucket<br/>private]
-```
+![Architecture diagram. Visitors resolve the name through Cloudflare DNS, which delegates to Route 53, whose alias records point to CloudFront over HTTPS. CloudFront uses an ACM certificate in us-east-1 and CloudFront Functions, and reads a private S3 bucket in Sydney with OAC-signed requests](docs/images/architecture.en.png)
+
+*Uses the official AWS Architecture Icons (July 31, 2026 release). Editable SVG: [architecture.en.svg](docs/images/architecture.en.svg)*
 
 ## Why this design
 
