@@ -675,6 +675,10 @@ Result from the actual run:
 403 https://aws-devil-code-com-20270102.s3.ap-southeast-2.amazonaws.com/index.html
 ```
 
+![After the fix, /about/ shows the About heading and a link to the top page](images/step6-about-ok.png)
+
+*The page at `https://aws.devil-code.com/about/` after the fix. It was captured with browser automation, so there is no address bar.*
+
 References: [CloudShell limits](https://docs.aws.amazon.com/cloudshell/latest/userguide/limits.html) / [CloudShell environment](https://docs.aws.amazon.com/cloudshell/latest/userguide/vm-specs.html) / [Associating a function](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/associate-function.html)
 
 ## Step 7: Cleanup (stop the charges)

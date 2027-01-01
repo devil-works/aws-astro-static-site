@@ -673,6 +673,10 @@ done
 403 https://aws-devil-code-com-20270102.s3.ap-southeast-2.amazonaws.com/index.html
 ```
 
+![直したあとの/about/に、Aboutの見出しとトップへのリンクが表示されている](images/step6-about-ok.png)
+
+*直したあとに `https://aws.devil-code.com/about/` を開いたときのページ。ブラウザの自動操作で撮ったので、アドレスバーは写っていない。*
+
 参考: [CloudShellの制限](https://docs.aws.amazon.com/cloudshell/latest/userguide/limits.html) / [CloudShellの環境](https://docs.aws.amazon.com/cloudshell/latest/userguide/vm-specs.html) / [関数の関連付け](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/associate-function.html)
 
 ## 手順7: 片付け（課金を止める）
