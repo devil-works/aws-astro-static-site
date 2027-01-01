@@ -16,16 +16,16 @@
 
 ## 進み具合
 
-| 手順 | 内容 | 状態 |
-|---|---|---|
-| 0 | Astroサイトを作る | 実施済み（2027-01-02） |
-| 1 | Route 53のホストゾーンと委任 | 未実施 |
-| 2 | ACM証明書 | 未実施 |
-| 3 | S3バケット | 未実施 |
-| 4 | CloudFront + OAC | 未実施 |
-| 5 | Route 53のAlias | 未実施 |
-| 6 | ビルドと配信、403の再現と修正 | 未実施 |
-| 7 | 片付け | 未実施 |
+| 手順 | 内容 | 料金 | 状態 |
+|---|---|---|---|
+| 0 | Astroサイトを作る | — | 実施済み（2027-01-02） |
+| 1 | Route 53のホストゾーンと委任 | **【有料】** | 未実施 |
+| 2 | ACM証明書 | 【無料】 | 未実施 |
+| 3 | S3バケット | **【有料】** | 未実施 |
+| 4 | CloudFront + OAC | 【無料枠あり】 | 未実施 |
+| 5 | Route 53のAlias | 【無料】 | 未実施 |
+| 6 | ビルドと配信、403の再現と修正 | **【有料】** | 未実施 |
+| 7 | 片付け | — | 未実施 |
 
 ## 構成
 
@@ -42,17 +42,26 @@ flowchart LR
 
 ## 費用の目安（2027-01-02に公式情報を確認）
 
-| 項目 | 費用 |
-|---|---|
-| Route 53 ホストゾーン | 月0.50ドル。日割りなし。作成から12時間以内に削除すれば無料（クエリ分は別） |
-| Route 53 クエリ | CloudFront宛てのAliasは無料。それ以外は100万件あたり0.40ドル |
-| ACM証明書（CloudFrontで使うもの） | 無料 |
-| CloudFront（従量課金） | 月1TB、1,000万リクエストまで無料 |
-| invalidation | 月1,000パスまで無料。`/*` は1パスと数える |
-| CloudShell | 無料。S3などの利用分は別 |
-| S3 | 単価は未確認。手順3の前に確認する |
+料金の表記は3種類。
 
-出典: [Route 53](https://aws.amazon.com/route53/pricing/) / [ACM](https://aws.amazon.com/certificate-manager/pricing/) / [CloudFront](https://aws.amazon.com/cloudfront/faqs/) / [invalidation](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/PayingForInvalidation.html) / [CloudShell](https://aws.amazon.com/cloudshell/pricing/)
+- **【有料】** 使い始めた時点から課金される
+- **【無料枠あり】** 枠の中なら無料。超えた分は課金される
+- **【無料】** この手順での使い方なら課金されない
+
+| 表記 | サービス | 費用 | 手順 |
+|---|---|---|---|
+| **【有料】** | Route 53 ホストゾーン | 月0.50ドル。日割りなし。作成から12時間以内に削除すれば無料（クエリ分は別） | 1 |
+| **【有料】** | Route 53 クエリ | 100万件あたり0.40ドル。CloudFront宛てのAliasは無料 | 1、5 |
+| **【有料】** | S3（東京リージョン） | 保存は1GBあたり月0.025ドル。PUTなどは1,000件あたり0.0047ドル、GETなどは1万件あたり0.0037ドル | 3、6 |
+| 【無料枠あり】 | CloudFront（従量課金） | 月1TB、1,000万リクエストまで無料 | 4 |
+| 【無料枠あり】 | CloudFront Functions | 月200万回の実行まで無料。超過分は100万回あたり0.10ドル | 6 |
+| 【無料枠あり】 | CloudFront invalidation | 月1,000パスまで無料。`/*` は1パスと数える | 6 |
+| 【無料】 | ACM証明書 | CloudFrontで使うものは無料 | 2 |
+| 【無料】 | CloudShell | 本体は無料。S3などの利用分は別 | 6 |
+
+このサイトは数ファイルだけなので、S3の費用はごくわずか。主な費用はホストゾーンの月0.50ドルになる。無料枠のクレジットがあるアカウントでも、表記はクレジットを使う前の料金で付けている。
+
+出典: [Route 53](https://aws.amazon.com/route53/pricing/) / [ACM](https://aws.amazon.com/certificate-manager/pricing/) / [CloudFront](https://aws.amazon.com/cloudfront/faqs/) / [invalidation](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/PayingForInvalidation.html) / [CloudShell](https://aws.amazon.com/cloudshell/pricing/) / S3とCloudFront Functionsは[AWS Price List](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/using-the-aws-price-list-bulk-api.html)の公開データ
 
 ## 公開リポジトリでの注意
 
@@ -75,7 +84,9 @@ Astroの公式 `minimal` 雛形をもとに、2ページだけのサイトを用
 
 **完了条件:** `npm run build` で `dist/index.html` と `dist/about/index.html` ができる。→ 確認済み
 
-## 手順1: Route 53のホストゾーンと委任
+## 手順1: Route 53のホストゾーンと委任【有料】
+
+> **有料:** ホストゾーンを作ると月0.50ドルかかる。作成から12時間以内に削除すればかからない。
 
 1. Route 53で「ホストゾーンの作成」を開く。
 2. ドメイン名を `aws.devil-code.com`、タイプを「パブリックホストゾーン」にして作る。
@@ -93,7 +104,7 @@ dig NS aws.devil-code.com +short
 
 参考: [Cloudflare: Delegate subdomains](https://developers.cloudflare.com/dns/manage-dns-records/how-to/subdomains-outside-cloudflare/)
 
-## 手順2: ACM証明書
+## 手順2: ACM証明書【無料】
 
 1. コンソールのリージョンを**米国東部（バージニア北部）us-east-1**に切り替える。CloudFrontで使う証明書はここに必要。
 2. パブリック証明書をリクエストする。ドメイン名は `aws.devil-code.com`、検証方法はDNS検証。
@@ -106,7 +117,9 @@ dig NS aws.devil-code.com +short
 
 参考: [ACM: DNS validation](https://docs.aws.amazon.com/acm/latest/userguide/dns-validation.html)
 
-## 手順3: S3バケット
+## 手順3: S3バケット【有料】
+
+> **有料:** 保存した容量とリクエスト数に応じてかかる。このサイトの大きさならごくわずか。
 
 1. バケットを作る。
 2. 「パブリックアクセスをすべてブロック」はオンのままにする。
@@ -116,7 +129,9 @@ dig NS aws.devil-code.com +short
 
 **別の案:** ウェブサイトホスティングを使うとサブディレクトリの `index.html` は解決されますが、そのエンドポイントではOACを使えません。今回はバケットを非公開に保つことを優先します。
 
-## 手順4: CloudFront + OAC
+## 手順4: CloudFront + OAC【無料枠あり】
+
+> **無料枠あり:** 月1TB、1,000万リクエストを超えると課金される。
 
 1. ディストリビューションを作る。種類は「Single website or app」。
 2. オリジンに手順3のバケットを選ぶ。ウェブサイトエンドポイントは選ばない。
@@ -151,7 +166,9 @@ dig NS aws.devil-code.com +short
 
 参考: [CloudFront: Restrict access to an S3 origin](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html) / [Default root object](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DefaultRootObject.html) / [定額プラン](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html)
 
-## 手順5: Route 53のAlias
+## 手順5: Route 53のAlias【無料】
+
+> CloudFront宛てのAliasへのクエリは無料。ホストゾーン代は手順1のとおり。
 
 ホストゾーン `aws.devil-code.com` に、次の2件を作る。レコード名は空欄にする。すでに作られていれば、宛先だけ確認する。
 
@@ -167,7 +184,10 @@ dig A aws.devil-code.com +short
 dig AAAA aws.devil-code.com +short
 ```
 
-## 手順6: ビルドと配信、403の再現と修正
+## 手順6: ビルドと配信、403の再現と修正【有料】
+
+> **有料:** S3へのアップロードはリクエスト数に応じてかかる（ごくわずか）。
+> **無料枠あり:** invalidationは月1,000パス、CloudFront Functionsは月200万回まで無料。
 
 AWSコンソール上部のアイコンからCloudShellを開く。コンソールのサインインを引き継ぐので、アクセスキーは作らない。
 
@@ -251,7 +271,7 @@ async function handler(event) {
 - `/`、`/about/`、`/about` がHTTPSで200になる。
 - S3のオブジェクトURLへ直接アクセスすると403になる。
 
-## 手順7: 片付け
+## 手順7: 片付け（課金を止める）
 
 使い続けない場合は、次の順で消す。ホストゾーンは、残っている限り毎月0.50ドルかかる。
 
