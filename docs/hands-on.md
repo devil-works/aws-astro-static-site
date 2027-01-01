@@ -11,8 +11,25 @@
 
 | 手順 | 場所 |
 |---|---|
-| 1〜5、7 | AWSコンソール（1と7はCloudflareの画面も使う） |
-| 6 | AWS CloudShell（コンソール内のターミナル） |
+| 1、3〜5、7 | AWSコンソール（1と7はCloudflareの画面も使う） |
+| 2、6 | AWS CloudShell（コンソール内のターミナル） |
+
+## アカウントの前提（プロジェクト型）
+
+このハンズオンは、新しいサインアップで作られる「プロジェクト」型のAWSアカウントで行う。従来型のアカウントとは次の点が違う。
+
+| 違い | この手順での対応 |
+|---|---|
+| リージョンが1つに固定される。このアカウントは**シドニー（ap-southeast-2）** | S3とCloudShellはシドニーを使う |
+| ACMのコンソールで us-east-1 を開けない | 証明書はCloudShellからCLIで発行する（手順2） |
+| CloudFrontでAWS WAFを使えない | WAFは無効にする。WAFが必須の定額プランも選ばず、従量課金にする（手順4） |
+| エクスポート可能な証明書を発行できない | 今回は使わないので影響なし |
+
+CloudFrontとRoute 53はグローバルサービスなので、コンソールからそのまま使える。
+
+> **「高度な機能をアクティブ化する」は押さない。** 一度有効にすると元に戻せず、支出上限も使えなくなる。
+
+参考: [プロジェクトのリージョン](https://docs.aws.amazon.com/accounts/latest/reference/project-regions.html) / [プロジェクトに適用されるポリシー](https://docs.aws.amazon.com/accounts/latest/reference/scps-and-rcps-for-projects.html) / [高度な機能の有効化](https://docs.aws.amazon.com/accounts/latest/reference/activate-advanced-features.html)
 
 ## 進み具合
 
@@ -52,12 +69,12 @@ flowchart LR
 |---|---|---|---|
 | **【有料】** | Route 53 ホストゾーン | 月0.50ドル。日割りなし。作成から12時間以内に削除すれば無料（クエリ分は別） | 1 |
 | **【有料】** | Route 53 クエリ | 100万件あたり0.40ドル。CloudFront宛てのAliasは無料 | 1、5 |
-| **【有料】** | S3（東京リージョン） | 保存は1GBあたり月0.025ドル。PUTなどは1,000件あたり0.0047ドル、GETなどは1万件あたり0.0037ドル | 3、6 |
+| **【有料】** | S3（シドニーリージョン） | 保存は1GBあたり月0.025ドル。PUTなどは1,000件あたり0.0055ドル、GETなどは1万件あたり0.0044ドル | 3、6 |
 | 【無料枠あり】 | CloudFront（従量課金） | 月1TB、1,000万リクエストまで無料 | 4 |
 | 【無料枠あり】 | CloudFront Functions | 月200万回の実行まで無料。超過分は100万回あたり0.10ドル | 6 |
 | 【無料枠あり】 | CloudFront invalidation | 月1,000パスまで無料。`/*` は1パスと数える | 6 |
 | 【無料】 | ACM証明書 | CloudFrontで使うものは無料 | 2 |
-| 【無料】 | CloudShell | 本体は無料。S3などの利用分は別 | 6 |
+| 【無料】 | CloudShell | 本体は無料。S3などの利用分は別 | 2、6 |
 
 このサイトは数ファイルだけなので、S3の費用はごくわずか。主な費用はホストゾーンの月0.50ドルになる。無料枠のクレジットがあるアカウントでも、表記はクレジットを使う前の料金で付けている。
 
@@ -106,12 +123,40 @@ dig NS aws.devil-code.com +short
 
 ## 手順2: ACM証明書【無料】
 
-1. コンソールのリージョンを**米国東部（バージニア北部）us-east-1**に切り替える。CloudFrontで使う証明書はここに必要。
-2. パブリック証明書をリクエストする。ドメイン名は `aws.devil-code.com`、検証方法はDNS検証。
-   - エクスポートは有効にしない。秘密鍵をAWSの外へ持ち出すための設定で、CloudFrontで使うだけなら不要。
-3. 証明書の画面で「Route 53でレコードを作成」を選び、検証用CNAMEを作る。
+CloudFrontで使う証明書は**米国東部（バージニア北部）us-east-1**に必要。プロジェクト型のアカウントではコンソールから us-east-1 を開けないので、シドニーのCloudShellからリージョンを指定して発行する。
 
-**完了条件:** 状態が「発行済み」になる。
+1. 証明書をリクエストする。
+   ```bash
+   ARN=$(aws acm request-certificate --region us-east-1 \
+     --domain-name aws.devil-code.com --validation-method DNS \
+     --query CertificateArn --output text)
+   [ -n "$ARN" ] && echo OK
+   ```
+2. 10秒ほど待ち、検証用のCNAMEをRoute 53に作る。
+   ```bash
+   ZONE=$(aws route53 list-hosted-zones-by-name --dns-name aws.devil-code.com \
+     --query 'HostedZones[0].Id' --output text)
+   read NAME VALUE < <(aws acm describe-certificate --region us-east-1 \
+     --certificate-arn "$ARN" --output text \
+     --query 'Certificate.DomainValidationOptions[0].ResourceRecord.[Name,Value]')
+   aws route53 change-resource-record-sets --hosted-zone-id "$ZONE" --change-batch \
+   "{\"Changes\":[{\"Action\":\"UPSERT\",\"ResourceRecordSet\":{\"Name\":\"$NAME\",\"Type\":\"CNAME\",\"TTL\":300,\"ResourceRecords\":[{\"Value\":\"$VALUE\"}]}}]}"
+   ```
+3. 発行を待つ。
+   ```bash
+   aws acm wait certificate-validated --region us-east-1 --certificate-arn "$ARN" && echo 発行済み
+   ```
+
+CloudShellを開き直すと `ARN` は消える。リクエストし直さず、次のコマンドで取り直す。
+
+```bash
+ARN=$(aws acm list-certificates --region us-east-1 \
+  --query "CertificateSummaryList[?DomainName=='aws.devil-code.com'].CertificateArn | [0]" --output text)
+```
+
+ARNにはアカウントIDが含まれるので、画面の共有やコミットに注意する。
+
+**完了条件:** 3のコマンドで「発行済み」と表示される。
 
 - 検証に最大30分かかることがある。72時間以内に検証できないと失敗し、リクエストし直しになる。
 - 検証用CNAMEは消さない。自動更新に使われる。
@@ -122,7 +167,7 @@ dig NS aws.devil-code.com +short
 
 > **有料:** 保存した容量とリクエスト数に応じてかかる。このサイトの大きさならごくわずか。
 
-1. バケットを作る。
+1. バケットを作る。リージョンは**シドニー（ap-southeast-2）**。CloudFrontのオリジンはどのリージョンでもよい。
 2. 「パブリックアクセスをすべてブロック」はオンのままにする。
 3. 静的ウェブサイトホスティングは有効にしない。
 
@@ -163,7 +208,11 @@ dig NS aws.devil-code.com +short
 
 **完了条件:** デプロイが終わり、証明書とOACが設定されている。表示の確認は手順6で行う。
 
-料金プランを選ぶ画面が出たら、先に条件を確認する。公式ドキュメントでは、AWS Free Tierを利用中のアカウントは定額プランの対象外とされている。
+**画面で選ぶときの注意**
+
+- **AWS WAFは無効にする。** プロジェクト型のアカウントでは、CloudFrontと組み合わせて使えない。
+- **料金は従量課金を選ぶ。** 定額プランはWAFのweb ACLが必須で、AWS Free Tierを利用中のアカウントも対象外とされている。
+- **支出上限に近づいていると作成できない。** 上限が近いと、ディストリビューションの新規作成が止められる。
 
 参考: [CloudFront: Restrict access to an S3 origin](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html) / [Default root object](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/DefaultRootObject.html) / [定額プラン](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/flat-rate-pricing-plan.html)
 
@@ -296,4 +345,4 @@ async function handler(event) {
 
 | 日付 | 手順 | かかった時間 | 詰まった点と解決方法 |
 |---|---|---|---|
-| | | | |
+| 2027-01-02 | 2 | — | **ACMのコンソールで us-east-1 を開けない。**「リージョンは利用できません」と出て、高度な機能の有効化を勧められた。原因は、リージョンがシドニーに固定されるプロジェクト型アカウントだったこと。公開されているポリシーでは us-east-1 のACM操作は拒否されていないため、CloudShellからCLIで発行する方法に変えた（結果は確認中） |
