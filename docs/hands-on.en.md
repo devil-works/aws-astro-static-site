@@ -7,7 +7,7 @@ This guide publishes an Astro site at `https://aws.devil-code.com` using S3, Clo
 > This is a translation of the [Japanese guide](hands-on.md). If the two differ, the Japanese version is correct. The screenshots show the Japanese console, so each one has an English description.
 
 > **Status of this guide (as of 2027-01-02)**
-> Steps 0 to 6 are done, and the site was confirmed live at `aws.devil-code.com` on 2027-01-02. **The site will be shut down when the hands-on ends.** Step 6 keeps the screenshots and results from when it was live. Step 7 (cleanup) has **not been run yet**. Its commands were tested in a mock AWS environment (moto), but not on real AWS.
+> Steps 0 to 6 are done, and the site was confirmed live at `aws.devil-code.com` on 2027-01-02. **The site was shut down on 2027-01-02, and all of its AWS resources were deleted.** Step 6 keeps the screenshots and results from when it was live. The commands in step 7 (cleanup) have **not been run on real AWS** (they were only tested in a mock AWS environment, moto). The actual cleanup was done with Terraform in lap 2. → [Lap 2 record](terraform.en.md)
 
 ## Where the work happens
 
@@ -46,7 +46,7 @@ References: [Project Regions](https://docs.aws.amazon.com/accounts/latest/refere
 | 4 | CloudFront + OAC | [Free tier] | Done (2027-01-02) |
 | 5 | Route 53 alias records | [Free] | Done (2027-01-02) |
 | 6 | Build and deploy, then reproduce and fix the 403 | **[Paid]** | Done (2027-01-02) |
-| 7 | Cleanup | — | Not done |
+| 7 | Cleanup | — | The commands in this step were not run. Cleanup was done with Terraform (2027-01-02, [lap 2 record](terraform.en.md)) |
 
 ## Architecture
 
@@ -676,6 +676,8 @@ References: [CloudShell limits](https://docs.aws.amazon.com/cloudshell/latest/us
 
 ## Step 7: Cleanup (stop the charges)
 
+> **The commands in this step have not been run on real AWS.** The actual cleanup used Terraform `destroy` and the CLI. The commands that were run and their results are under ["Cleanup" in the lap 2 record](terraform.en.md#cleanup).
+
 This site will be shut down at the end of the hands-on, so do this last. **Deletion cannot be undone.** The hosted zone costs $0.50 every month for as long as it exists.
 
 1. Run `source ~/handson/env.sh` and check what will be deleted.
@@ -771,3 +773,6 @@ This section contains measured values only.
 | 2027-01-02 | 6 | — | **`/about/` returned 403.** S3 has no object named `about/`, and the default root object applies only to `/`. Rewriting the URL to `/about/index.html` with CloudFront Functions made it return 200 |
 | 2027-01-02 | 6 | — | **The function doubled part of the URL.** It appended a string containing `about` to `/about`, because it was not clear that `+=` adds to the end. The fix was to append only the missing part. The function was tested with `test-function` before publishing, so the site was not affected |
 | 2027-01-02 | 1 to 6 | About 2 hours 20 minutes | Elapsed time from the start of preparation until all three URLs returned 200. Includes waiting, and preparing the guide and the site |
+| 2027-01-02 | Lap 2 | Test 1: 24 seconds from deletion to down, 43 seconds for `apply`, 2 minutes 48 seconds from the end of `apply` to recovery | Deleted the A and AAAA alias records with the CLI to take the site down, then restored it with `terraform apply`. Details are in the [lap 2 record](terraform.en.md) |
+| 2027-01-02 | Lap 2 | Test 2: 4 minutes 41 seconds to destroy 11 resources, 4 minutes 14 seconds to create them, 4 minutes 57 seconds from the start of creation to 200 | Destroyed everything and rebuilt it with Terraform. The CloudFront distribution takes most of the time (3m17s to destroy, 2m50s to create) |
+| 2027-01-02 | Cleanup | 4 minutes 28 seconds to destroy 11 resources | **The bucket for the state file could not be deleted right away.** Versioning was enabled, and 37 versions and 21 delete markers were left. The bucket was deleted after deleting all of them. The NS records in Cloudflare were deleted first, then the hosted zone, and a count across the whole account confirmed that nothing was left |

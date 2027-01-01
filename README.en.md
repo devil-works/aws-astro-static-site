@@ -6,7 +6,7 @@ A hands-on project that publishes an Astro static site with S3, CloudFront, ACM,
 
 Published at: `aws.devil-code.com`
 
-> **This site will be shut down when the hands-on ends.** After that, the domain above will no longer show it. The screenshot below is a record of the site while it was live.
+> **This site was shut down on 2027-01-02.** The domain above no longer shows it, and all of its AWS resources have been deleted. The screenshot below is a record of the site while it was live.
 
 ![The top page of aws.devil-code.com shows Hello World](docs/images/step6-top-ok.png)
 
@@ -48,6 +48,17 @@ npm run dev
 
 To publish it on AWS, run the commands in the [guide](docs/hands-on.en.md) in order in AWS CloudShell.
 
+## Managing and testing with Terraform
+
+The setup in the guide can also be managed with the Terraform code in `infra/`. The running resources were imported into Terraform, and these two tests were run for real.
+
+| Test | Result (measured on 2027-01-02) |
+|---|---|
+| Take the site down on purpose, then restore it with Terraform | Down 24 seconds after the deletion. `apply` took 43 seconds. Back 2 minutes 48 seconds after it finished |
+| Destroy the whole setup, then rebuild it with Terraform | 4 minutes 41 seconds to destroy 11 resources, 4 minutes 14 seconds to create them. The site returned 200 4 minutes 57 seconds after creation started |
+
+The commands and output are in the [lap 2 record](docs/terraform.en.md).
+
 ## Cost
 
 These prices were checked against official sources on 2027-01-02. They are before any credits.
@@ -61,4 +72,6 @@ Unit prices and sources are under "Estimated cost" in the [guide](docs/hands-on.
 
 ## Cleanup
 
-The hosted zone is charged every month for as long as it exists. This site will also be shut down when the hands-on ends. Delete everything in the order given under "Step 7: Cleanup" in the [guide](docs/hands-on.en.md). Delete the NS records in Cloudflare before the hosted zone.
+The hosted zone is charged every month for as long as it exists. This site was cleaned up on 2027-01-02: Terraform destroyed the 11 resources, and then the NS records in Cloudflare, the hosted zone, and the bucket for the state file were deleted, in that order. The commands that were run are under ["Cleanup" in the lap 2 record](docs/terraform.en.md#cleanup). Delete the NS records in Cloudflare before the hosted zone.
+
+To delete everything with the CLI alone, without Terraform, follow "Step 7: Cleanup" in the [guide](docs/hands-on.en.md) (not run on real AWS).
