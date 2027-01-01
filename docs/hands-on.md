@@ -579,10 +579,10 @@ CloudFront Functionsで、`/about/` を `/about/index.html` に書き換えて�
      return request;
    }
    EOS
-   nano ~/handson/index-rewrite.js
+   vi ~/handson/index-rewrite.js
    ```
 
-   nanoは、`Ctrl+O` と `Enter` で保存し、`Ctrl+X` で閉じる。
+   viは、`i` で入力を始め、`Esc` を押してから `:wq` と `Enter` で保存して閉じる。
 
    <details>
    <summary>答え</summary>
