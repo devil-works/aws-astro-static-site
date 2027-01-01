@@ -1,4 +1,3 @@
-# 学習用に ____ の3か所を空けてある（2周目の途中）
 # CloudFrontがS3へのリクエストに署名するための設定
 resource "aws_cloudfront_origin_access_control" "site" {
   name                              = "aws-devil-code-com"
@@ -27,7 +26,7 @@ resource "aws_cloudfront_distribution" "site" {
   origin {
     origin_id                = "s3"
     domain_name              = aws_s3_bucket.site.bucket_regional_domain_name
-    origin_access_control_id = ____ # 1: 上のOACのid
+    origin_access_control_id = aws_cloudfront_origin_access_control.site.id
   }
 
   default_cache_behavior {
@@ -40,12 +39,12 @@ resource "aws_cloudfront_distribution" "site" {
 
     function_association {
       event_type   = "viewer-request"
-      function_arn = ____ # 2: 上の関数のarn
+      function_arn = aws_cloudfront_function.index_rewrite.arn
     }
   }
 
   viewer_certificate {
-    acm_certificate_arn      = ____ # 3: acm.tf にある証明書のarn
+    acm_certificate_arn      = aws_acm_certificate.site.arn
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
   }
@@ -55,11 +54,14 @@ resource "aws_cloudfront_distribution" "site" {
       restriction_type = "none"
     }
   }
+
+  depends_on = [aws_acm_certificate_validation.site]
 }
 
 # このディストリビューションだけに、バケットの読み取りを許可する
 resource "aws_s3_bucket_policy" "site" {
-  bucket = aws_s3_bucket.site.id
+  bucket     = aws_s3_bucket.site.id
+  depends_on = [aws_s3_bucket_public_access_block.site]
 
   policy = jsonencode({
     Version = "2012-10-17"

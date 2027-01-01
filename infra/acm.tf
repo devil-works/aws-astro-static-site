@@ -23,3 +23,11 @@ resource "aws_route53_record" "cert_validation" {
   ttl     = 300
   records = [local.cert_validation.resource_record_value]
 }
+
+# 証明書が発行されるまで待つ。作り直すとき、発行前の証明書をCloudFrontに渡さないため
+resource "aws_acm_certificate_validation" "site" {
+  provider = aws.us_east_1
+
+  certificate_arn         = aws_acm_certificate.site.arn
+  validation_record_fqdns = [aws_route53_record.cert_validation.fqdn]
+}
