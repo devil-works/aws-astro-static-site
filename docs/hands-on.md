@@ -3,7 +3,7 @@
 `https://aws.devil-code.com` で、AstroのサイトをS3 + CloudFront + ACM + Route 53から公開する手順です。
 
 > **この手順書の状態（2027-01-02時点）**
-> AWS側の手順6〜7は、公式ドキュメントをもとにした**未実施の計画**です。コマンドはAWSの模擬環境（moto）で試しましたが、関数のテストと発行は模擬環境が対応しておらず、実際のAWSでも未確認です。実施したら「進み具合」を更新し、画面や結果が違った箇所を直します。
+> AWS側の手順6の修正（6-4）と手順7は、公式ドキュメントをもとにした**未実施の計画**です。コマンドはAWSの模擬環境（moto）で試しましたが、関数のテストと発行は模擬環境が対応しておらず、実際のAWSでも未確認です。実施したら「進み具合」を更新し、画面や結果が違った箇所を直します。
 
 ## 作業する場所
 
@@ -41,7 +41,7 @@ CloudFrontとRoute 53はグローバルサービスなので、コンソール�
 | 3 | S3バケット | **【有料】** | 実施済み（2027-01-02） |
 | 4 | CloudFront + OAC | 【無料枠あり】 | 実施済み（2027-01-02） |
 | 5 | Route 53のAlias | 【無料】 | 実施済み（2027-01-02） |
-| 6 | ビルドと配信、403の再現と修正 | **【有料】** | 未実施 |
+| 6 | ビルドと配信、403の再現と修正 | **【有料】** | 配信と403の再現まで実施（2027-01-02）。修正はこれから |
 | 7 | 片付け | — | 未実施 |
 
 ## 構成
@@ -547,70 +547,92 @@ done
 
 予想: `/` は200、`/about/` と `/about` は403。デフォルトルートオブジェクトはサブディレクトリに効かず、S3に `about/` というオブジェクトもないため。一覧権限（`s3:ListBucket`）がないと、S3は「存在しない」を404ではなく403で返す。
 
+![aws.devil-code.comのトップにHello Worldが表示されている](images/step6-top-ok.png)
+
+![/about/を開くとAccessDeniedと表示される](images/step6-about-403.png)
+
+*直す前の画面。トップは表示され、`/about/` は AccessDenied になる。*
+
+S3のURLを直接開いても AccessDenied になる。こちらは**意図どおり**で、CloudFrontを通さない読み取りを防げている。
+
+![S3のURLを直接開くとAccessDeniedと表示される](images/step6-s3-direct-403.png)
+
+*バケットのファイルを直接開いた画面。リクエストIDなどは省略。*
+
 ### 6-4. 直す
 
 CloudFront Functionsで、`/about/` を `/about/index.html` に書き換えてからS3へ渡す。
 
-1. 関数を書く。**まず自分で `~/handson/index-rewrite.js` を書いてから**、下の例と比べる。
+1. 関数を書く。`____` の2か所を自分で埋める。
 
-   ```text
+   ```bash
+   cat > ~/handson/index-rewrite.js <<'EOS'
+   async function handler(event) {
+     var request = event.request;
+     var uri = request.uri;
+
+     if (uri.endsWith('/')) {
+       request.uri += '____';   // 1: /about/ のとき、何を足す？
+     } else if (!uri.includes('.')) {
+       request.uri += '____';   // 2: /about のとき、何を足す？
+     }
+     return request;
+   }
+   EOS
    nano ~/handson/index-rewrite.js
    ```
 
-   ヒント: 関数名は `handler`。`event.request.uri` を書き換えて `event.request` を返す。考える場合は「`/` で終わる」「拡張子がない」の2つ。
+   nanoは、`Ctrl+O` と `Enter` で保存し、`Ctrl+X` で閉じる。
 
    <details>
-   <summary>コード例（AWS公式サンプルより）</summary>
+   <summary>答え</summary>
 
-   ```js
-   async function handler(event) {
-       var request = event.request;
-       var uri = request.uri;
+   1は `index.html`、2は `/index.html`。次のコマンドで埋められる。
 
-       // ファイル名がないとき
-       if (uri.endsWith('/')) {
-           request.uri += 'index.html';
-       }
-       // 拡張子がないとき
-       else if (!uri.includes('.')) {
-           request.uri += '/index.html';
-       }
-
-       return request;
-   }
+   ```text
+   sed -i "/1:/s#____#index.html#; /2:/s#____#/index.html#" ~/handson/index-rewrite.js
    ```
 
-   出典: [CloudFront Functions: Add index.html](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/example_cloudfront_functions_url_rewrite_single_page_apps_section.html)
+   もとにした公式サンプル: [CloudFront Functions: Add index.html](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/example_cloudfront_functions_url_rewrite_single_page_apps_section.html)
 
    </details>
 
-2. 関数を作る。この時点では開発用（DEVELOPMENT）で、サイトには影響しない。
+2. 関数を登録して、3つのURLで試す。この時点では開発用（DEVELOPMENT）で、サイトには影響しない。書き直したときも、同じコマンドで上書きして試せる。
 
    ```bash
-   aws cloudfront create-function --name index-rewrite \
-     --function-config Comment=index-rewrite,Runtime=cloudfront-js-2.0 \
-     --function-code fileb://$HOME/handson/index-rewrite.js \
-     --query 'FunctionSummary.FunctionMetadata.Stage' --output text
+   source ~/handson/env.sh
+   FN=index-rewrite
+   FN_ARGS=(--name "$FN" --function-config "Comment=$FN,Runtime=cloudfront-js-2.0"
+     --function-code "fileb://$HOME/handson/index-rewrite.js")
+   if ETAG=$(aws cloudfront describe-function --name "$FN" --query ETag --output text 2>/dev/null); then
+     aws cloudfront update-function --if-match "$ETAG" "${FN_ARGS[@]}" > /dev/null
+   else
+     aws cloudfront create-function "${FN_ARGS[@]}" > /dev/null
+   fi
+
+   ETAG=$(aws cloudfront describe-function --name "$FN" --query ETag --output text)
+   for path in /about/ /about /favicon.svg; do
+     jq -n --arg uri "$path" '{version: "1.0", context: {eventType: "viewer-request"},
+       viewer: {ip: "198.51.100.1"},
+       request: {method: "GET", uri: $uri, querystring: {}, headers: {}, cookies: {}}}' > ~/handson/event.json
+     printf '%-13s → ' "$path"
+     aws cloudfront test-function --name "$FN" --if-match "$ETAG" \
+       --event-object "fileb://$HOME/handson/event.json" --output json |
+     jq -r '.TestResult | if (.FunctionErrorMessage // "") != "" then "エラー: " + .FunctionErrorMessage
+       else (.FunctionOutput | fromjson | .request.uri) end'
+   done
    ```
 
-3. `/about/` を渡して、書き換わるか試す。
+   `/about/` と `/about` が `/about/index.html` になり、`/favicon.svg` は変わらなければよい。
+
+   `ETAG` は「自分が見た版から変わっていないこと」を確かめるための値で、CloudFrontの更新や削除で必要になる。
+
+3. 関数を発行し、ディストリビューションに関連付ける。反映を待ち、403のキャッシュを消す。
 
    ```bash
-   echo '{"version":"1.0","context":{"eventType":"viewer-request"},"viewer":{"ip":"198.51.100.1"},"request":{"method":"GET","uri":"/about/","querystring":{},"headers":{},"cookies":{}}}' > ~/handson/event.json
-   ETAG=$(aws cloudfront describe-function --name index-rewrite --query ETag --output text)
-   aws cloudfront test-function --name index-rewrite --if-match "$ETAG" \
-     --event-object fileb://$HOME/handson/event.json \
-     --query 'TestResult.[FunctionErrorMessage,FunctionOutput]' --output text
-   ```
-
-   出力の `uri` が `/about/index.html` ならよい。`ETAG` は「自分が見た版から変わっていないこと」を確かめるための値で、CloudFrontの更新や削除で必要になる。
-
-4. 関数を発行し、ディストリビューションに関連付ける。
-
-   ```bash
-   aws cloudfront publish-function --name index-rewrite --if-match "$ETAG" \
+   aws cloudfront publish-function --name "$FN" --if-match "$ETAG" \
      --query 'FunctionSummary.FunctionMetadata.Stage' --output text
-   FN_ARN=$(aws cloudfront describe-function --name index-rewrite --stage LIVE \
+   FN_ARN=$(aws cloudfront describe-function --name "$FN" --stage LIVE \
      --query 'FunctionSummary.FunctionMetadata.FunctionARN' --output text)
 
    ETAG=$(aws cloudfront get-distribution-config --id "$DIST_ID" --query ETag --output text)
@@ -618,24 +640,24 @@ CloudFront Functionsで、`/about/` を `/about/index.html` に書き換えて�
    jq --arg arn "$FN_ARN" '.DefaultCacheBehavior.FunctionAssociations =
      {Quantity: 1, Items: [{EventType: "viewer-request", FunctionARN: $arn}]}' > ~/handson/dist-new.json
    aws cloudfront update-distribution --id "$DIST_ID" --if-match "$ETAG" \
-     --distribution-config file://$HOME/handson/dist-new.json \
+     --distribution-config "file://$HOME/handson/dist-new.json" \
      --query 'Distribution.Status' --output text
+   aws cloudfront wait distribution-deployed --id "$DIST_ID" && echo 反映済み
+
+   INV_ID=$(aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths "/*" \
+     --query 'Invalidation.Id' --output text)
+   aws cloudfront wait invalidation-completed --distribution-id "$DIST_ID" --id "$INV_ID" && echo キャッシュ削除済み
    ```
 
    `update-distribution` は設定全体の置き換えなので、今の設定を取り出し、関数の部分だけ足して送り返している。
 
-5. 反映を待ち、403のキャッシュを消す。
-
-   ```bash
-   aws cloudfront wait distribution-deployed --id "$DIST_ID" && echo 反映済み
-   aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths "/*" \
-     --query 'Invalidation.Status' --output text
-   ```
-
-**確認:** 6-3のコマンドをもう一度実行し、3つとも200になる。S3へ直接アクセスすると403になる。
+**確認:** 上の3つが200、S3への直接アクセスだけが403になる。
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' "https://$BUCKET.s3.$AWS_REGION.amazonaws.com/index.html"
+for url in "https://$DOMAIN/" "https://$DOMAIN/about/" "https://$DOMAIN/about" \
+  "https://$BUCKET.s3.$AWS_REGION.amazonaws.com/index.html"; do
+  echo "$(curl -s -o /dev/null -w '%{http_code}' "$url") $url"
+done
 ```
 
 参考: [CloudShellの制限](https://docs.aws.amazon.com/cloudshell/latest/userguide/limits.html) / [CloudShellの環境](https://docs.aws.amazon.com/cloudshell/latest/userguide/vm-specs.html) / [関数の関連付け](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/associate-function.html)
