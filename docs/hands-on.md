@@ -3,7 +3,7 @@
 `https://aws.devil-code.com` で、AstroのサイトをS3 + CloudFront + ACM + Route 53から公開する手順です。
 
 > **この手順書の状態（2027-01-02時点）**
-> AWS側の手順6の修正（6-4）と手順7は、公式ドキュメントをもとにした**未実施の計画**です。コマンドはAWSの模擬環境（moto）で試しましたが、関数のテストと発行は模擬環境が対応しておらず、実際のAWSでも未確認です。実施したら「進み具合」を更新し、画面や結果が違った箇所を直します。
+> 手順0〜6は実施済みで、`https://aws.devil-code.com` で公開できています。手順7（片付け）は**未実施**です。コマンドはAWSの模擬環境（moto）で試しましたが、実際のAWSでは未確認です。
 
 ## 作業する場所
 
@@ -41,7 +41,7 @@ CloudFrontとRoute 53はグローバルサービスなので、コンソール�
 | 3 | S3バケット | **【有料】** | 実施済み（2027-01-02） |
 | 4 | CloudFront + OAC | 【無料枠あり】 | 実施済み（2027-01-02） |
 | 5 | Route 53のAlias | 【無料】 | 実施済み（2027-01-02） |
-| 6 | ビルドと配信、403の再現と修正 | **【有料】** | 配信と403の再現まで実施（2027-01-02）。修正はこれから |
+| 6 | ビルドと配信、403の再現と修正 | **【有料】** | 実施済み（2027-01-02） |
 | 7 | 片付け | — | 未実施 |
 
 ## 構成
@@ -491,7 +491,7 @@ done
 
 参考: [AliasTarget](https://docs.aws.amazon.com/Route53/latest/APIReference/API_AliasTarget.html)
 
-## 手順6: ビルドと配信、403の再現と修正【有料】
+## 手順6: ビルドと配信、403の再現と修正【有料】（実施済み）
 
 > **有料:** S3へのアップロードはリクエスト数に応じてかかる（ごくわずか）。
 > **無料枠あり:** invalidationは月1,000パス、CloudFront Functionsは月200万回まで無料。
@@ -584,6 +584,8 @@ CloudFront Functionsで、`/about/` を `/about/index.html` に書き換えて�
 
    viは、`i` で入力を始め、`Esc` を押してから `:wq` と `Enter` で保存して閉じる。
 
+   間違えやすい点: `+=` は、今のURLの**後ろに足す**。`/about` のとき `/about/index.html` を足すと、`/about/about/index.html` になってしまう。
+
    <details>
    <summary>答え</summary>
 
@@ -658,6 +660,15 @@ for url in "https://$DOMAIN/" "https://$DOMAIN/about/" "https://$DOMAIN/about" \
   "https://$BUCKET.s3.$AWS_REGION.amazonaws.com/index.html"; do
   echo "$(curl -s -o /dev/null -w '%{http_code}' "$url") $url"
 done
+```
+
+実施したときの結果:
+
+```text
+200 https://aws.devil-code.com/
+200 https://aws.devil-code.com/about/
+200 https://aws.devil-code.com/about
+403 https://aws-devil-code-com-20270102.s3.ap-southeast-2.amazonaws.com/index.html
 ```
 
 参考: [CloudShellの制限](https://docs.aws.amazon.com/cloudshell/latest/userguide/limits.html) / [CloudShellの環境](https://docs.aws.amazon.com/cloudshell/latest/userguide/vm-specs.html) / [関数の関連付け](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/associate-function.html)
@@ -756,3 +767,6 @@ aws route53 list-hosted-zones-by-name --dns-name "$DOMAIN" --query "HostedZones[
 | 日付 | 手順 | かかった時間 | 詰まった点と解決方法 |
 |---|---|---|---|
 | 2027-01-02 | 2 | CNAME登録から発行まで2分以内 | **ACMのコンソールで us-east-1 を開けない。**「リージョンは利用できません」と出て、高度な機能の有効化を勧められた。原因は、リージョンがシドニーに固定されるプロジェクト型アカウントだったこと。公開されているポリシーでは us-east-1 のACM操作は拒否されていないため、CloudShellからCLIで発行する方法に変えたところ、発行できた |
+| 2027-01-02 | 6 | — | **`/about/` が403になる。** S3に `about/` というオブジェクトはなく、デフォルトルートオブジェクトは `/` にしか効かないため。CloudFront Functionsで `/about/index.html` に書き換えて200になった |
+| 2027-01-02 | 6 | — | **関数でURLが二重になった。** `+=` が後ろに足す動きだと気づかず、`/about` に `about` を含む文字列を足していた。足りない部分だけを足す形に直した。発行前に `test-function` で試したので、サイトには影響しなかった |
+| 2027-01-02 | 1〜6 | 約2時間20分 | 準備を始めてから3つのURLが200になるまでの経過時間。待ち時間と、手順書やサイトの準備も含む |
