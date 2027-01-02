@@ -6,6 +6,8 @@ Astroの静的サイトを、S3 + CloudFront + ACM + Route 53で公開するハ�
 
 公開先: `aws.devil-code.com`
 
+詰まったところと実測した時間は、ブログにまとめています: [【AWS SAA】静的サイト公開ハンズオン（S3 + CloudFront）](https://devil-code.com/journal/dev/aws-static-site-s3-cloudfront/)
+
 > **このサイトは2027-01-02に停止しました。** 上のドメインでは表示できません。AWS側のリソースはすべて削除済みです。公開できていたときの画面を下に残しています。
 
 ![aws.devil-code.comのトップにHello Worldが表示されている](docs/images/step6-top-ok.png)

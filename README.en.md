@@ -6,6 +6,8 @@ A hands-on project that publishes an Astro static site with S3, CloudFront, ACM,
 
 Published at: `aws.devil-code.com`
 
+I wrote up where I got stuck and the times I measured on my blog: [AWS SAA Hands-On: Publishing a Static Site (S3 + CloudFront)](https://devil-code.com/en/journal/dev/aws-static-site-s3-cloudfront/)
+
 > **This site was shut down on 2027-01-02.** The domain above no longer shows it, and all of its AWS resources have been deleted. The screenshot below is a record of the site while it was live.
 
 ![The top page of aws.devil-code.com shows Hello World](docs/images/step6-top-ok.png)
